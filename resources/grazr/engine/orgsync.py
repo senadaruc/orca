@@ -217,7 +217,7 @@ def check_export(text, check_key):
         if item.get("fingerprint") is not None and item.get("fingerprint") != orgs.fingerprint(key):
             _refuse(where, "fingerprint", "does not match its key")
         try:
-            label = orgs.check_label(item.get("label"))
+            label = orgs.check_label(importable_label(item.get("label")))
         except ValueError as error:
             raise ValueError("%s: %s" % (where, error))
         where = "%s (%s)" % (where, label)
@@ -228,6 +228,7 @@ def check_export(text, check_key):
         entry.update({
             "id": _text(item, "id", where, RECORD_ID),
             "label": label,
+            "label_given": item.get("label"),
             "key": key,
             "fingerprint": orgs.fingerprint(key),
             "account": _account_link(item, where),
@@ -275,6 +276,14 @@ def export_document(entries, host_id, now):
 
 
 # Applying one.
+
+def importable_label(label):
+    """A label as given, or without the leading "-" a label may not have
+    (from an older engine's export); "org" when nothing else is left."""
+    if isinstance(label, str) and label.startswith("-"):
+        return label.lstrip("-") or "org"
+    return label
+
 
 def free_label(data, label):
     """The label, or the first `label-N` no organization here has."""
@@ -358,8 +367,11 @@ def import_organizations(data, entries, now, put_key, account_of):
 
 
 def _create(data, entry, now, put_key, account_of, notes):
+    given = entry.get("label_given") or entry["label"]
     label = free_label(data, entry["label"])
-    if label != entry["label"]:
+    if entry["label"] != given:
+        notes.append("imported as %s, since a label may not begin with -" % label)
+    elif label != entry["label"]:
         notes.append("imported as %s, since %s here is another organization" % (label, entry["label"]))
     record = orgs.new_record(label, entry["grant_usd"], entry["renews_day"], now,
                              organization_id=entry["organization_id"])
@@ -380,7 +392,7 @@ def _create(data, entry, now, put_key, account_of, notes):
     record["key"] = put_key(record, entry["key"])
     data["organizations"][record["id"]] = record
     return {"label": label, "id": record["id"], "result": "created", "key_replaced": False,
-            "renamed_from": entry["label"] if label != entry["label"] else None, "notes": notes}
+            "renamed_from": given if label != given else None, "notes": notes}
 
 
 def merge_organizations(data, entries, now):

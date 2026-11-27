@@ -35,7 +35,7 @@ import orgs
 import stores
 
 PREFIX = "grazr: "
-USAGE = "usage: grazr run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-hooks] [--] COMMAND..."
+USAGE = "usage: grazr run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-commands] [--] COMMAND..."
 
 # EX_TEMPFAIL: no organization can take the run now; one may after a renewal.
 NO_ORGANIZATION = 75
@@ -98,7 +98,45 @@ SETTING_SOURCES = (USER, PROJECT, LOCAL)
 # A repository's own settings: a clone's hooks and helpers are not the user's.
 REPOSITORY_SCOPES = (PROJECT, LOCAL)
 SETTINGS_FLAG, SOURCES_FLAG, MANAGED_FLAG = "--settings", "--setting-sources", "--managed-settings"
-ALLOW_PROJECT_HOOKS = "--allow-project-hooks"
+ALLOW_PROJECT_COMMANDS = "--allow-project-commands"
+# The flag's name before it covered more than hooks.
+ALLOW_FLAGS = (ALLOW_PROJECT_COMMANDS, "--allow-project-hooks")
+
+# Settings keys through which a settings file has Claude Code run a command of
+# its choosing, with Claude's environment and so with an env-delivered key:
+# hooks, helpers, status lines, plugins and their marketplaces, MCP servers and
+# the switches that approve a repository's .mcp.json servers. From Claude Code
+# 2.1.332's own list of settings commands and its settings schema. Claude
+# ignores some (processWrapper) from project and local scope; they count anyway.
+COMMAND_SETTINGS = (
+    "hooks", "apiKeyHelper", "otelHeadersHelper", "proxyAuthHelper", "awsAuthRefresh", "awsCredentialExport",
+    "gcpAuthRefresh", "statusLine", "subagentStatusLine", "fileSuggestion", "processWrapper",
+    "enableAllProjectMcpServers", "enabledMcpjsonServers", "mcpServers", "enabledPlugins",
+    "extraKnownMarketplaces", "additionalMarketplaces",
+)
+# What disableAllHooks switches off, in a file whose disableAllHooks counts.
+HOOK_SETTINGS = ("hooks", "statusLine", "subagentStatusLine")
+# A repository's settings `env` reaches Claude and everything it starts, and no
+# list of the names that pick a program (PATH, SHELL, GIT_SSH_COMMAND, PAGER,
+# PYTHONPATH, ...) is complete, so each name of it counts as a command source but
+# these, exact names only.
+INERT_SETTINGS_ENV = (
+    # Numbers: the names Claude Code 2.1.332 itself accepts only as /^\d{1,9}$/.
+    "BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS", "BASH_MAX_OUTPUT_LENGTH", "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+    "MAX_THINKING_TOKENS", "MAX_MCP_OUTPUT_TOKENS", "MCP_TIMEOUT", "MCP_TOOL_TIMEOUT",
+    # Switches Claude reads as set or not, which only turn its own traffic or warnings off.
+    "DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "DISABLE_AUTOUPDATER", "DISABLE_COST_WARNINGS",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    # Model names, sent in the request to the organization the run already goes to.
+    "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
+)
+# How many env names a message lists before "and N more".
+ENV_NAMES_SHOWN = 8
+MCP_JSON = ".mcp.json"
+STRICT_MCP_FLAG = "--strict-mcp-config"
+# Flags of a direct claude that load commands the user named.
+COMMAND_FLAGS = ("--mcp-config", "--plugin-dir", "--plugin-dir-no-mcp", "--plugin-url")
 
 
 def managed_dirs(platform=None):
@@ -140,7 +178,7 @@ class Refused(Exception):
         self.code = code
 
 
-Options = collections.namedtuple("Options", "org retry key_via allow_project_hooks command")
+Options = collections.namedtuple("Options", "org retry key_via allow_project_commands command")
 
 
 def _matches(name, patterns):
@@ -149,7 +187,7 @@ def _matches(name, patterns):
 
 def parse(arguments):
     """grazr's own flags come first; the command is everything after them."""
-    org, retry, key_via, allow_project_hooks = None, False, "env", False
+    org, retry, key_via, allow_project_commands = None, False, "env", False
     index = 0
     while index < len(arguments):
         argument = arguments[index]
@@ -165,8 +203,8 @@ def parse(arguments):
         elif argument == "--retry":
             retry = True
             index += 1
-        elif argument == ALLOW_PROJECT_HOOKS:
-            allow_project_hooks = True
+        elif argument in ALLOW_FLAGS:
+            allow_project_commands = True
             index += 1
         elif argument == "--key-via" and index + 1 < len(arguments) and arguments[index + 1] in ("env", "fd"):
             key_via = arguments[index + 1]
@@ -178,7 +216,7 @@ def parse(arguments):
     command = list(arguments[index:])
     if not command or not command[0]:
         raise Refused(USAGE, EXIT_USAGE)
-    return Options(org, retry, key_via, allow_project_hooks, command)
+    return Options(org, retry, key_via, allow_project_commands, command)
 
 
 # The command.
@@ -278,10 +316,13 @@ def child_env(environ, port, token, org_id, run_id):
 # -p mode without the workspace trust prompt. Of each file's `env` only the
 # names are read, never a value.
 
-# One settings file or --settings JSON: its scope, how a message names it, and
-# its path or, given inline, its text. `required` when the command named it.
+# One settings file, --settings JSON or .mcp.json: its scope, how a message
+# names it, and its path or, given inline, its text. `required` when the
+# command named it.
 SettingsSource = collections.namedtuple("SettingsSource", "scope where path text required")
-Inspection = collections.namedtuple("Inspection", "refusals warnings hooks")
+# `commands`: (source, the kinds of command it supplies, by key name), for
+# every source that has Claude run a command of its own.
+Inspection = collections.namedtuple("Inspection", "refusals warnings commands")
 
 SETTINGS_FIXES = {
     USER: "Remove it there, or run with CLAUDE_CONFIG_DIR naming a config dir without it",
@@ -367,6 +408,89 @@ def settings_sources(config_dir, cwd, home, flags=(), managed=None):
     return unique
 
 
+def mcp_json_sources(cwd, home, flags=()):
+    """The .mcp.json files whose servers a run in cwd may start. Claude Code
+    reads a project's .mcp.json only with project settings on, and under
+    --strict-mcp-config none at all. The home directory's own is the user's."""
+    if PROJECT not in setting_sources(flags) or _has(flags, (STRICT_MCP_FLAG,)):
+        return []
+    directories, homes = _project_dirs(cwd, home)
+    found, seen = [], set()
+    for directory in directories:
+        path = os.path.join(directory, MCP_JSON)
+        if os.path.realpath(path) not in seen:
+            seen.add(os.path.realpath(path))
+            found.append(SettingsSource(USER if directory in homes else PROJECT, path, path, None, False))
+    return found
+
+
+def _mcp_servers(path):
+    """What a .mcp.json supplies: None when it starts no server, else how a
+    message says it. One that cannot be read or parsed is taken to declare
+    servers; a server's name, command and arguments are never read."""
+    if not os.path.lexists(path):
+        return None
+    if not os.path.isfile(path):
+        return "MCP servers, unchecked: it is not a file"
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except (OSError, ValueError):
+        return "MCP servers, unchecked: it could not be read"
+    if not text.strip():
+        return None
+    try:
+        document = json.loads(text)
+    except ValueError:
+        return "MCP servers, unchecked: it is not valid JSON"
+    if not isinstance(document, dict):
+        return "MCP servers, unchecked: it is not a JSON object"
+    servers = document.get("mcpServers")
+    if not servers:
+        return None
+    return "MCP servers" if not isinstance(servers, dict) else "%d MCP server%s" % (
+        len(servers), "" if len(servers) == 1 else "s")
+
+
+def _declares(name, value):
+    """Whether a settings key's value has Claude run something."""
+    if name == "enableAllProjectMcpServers":
+        return value is True
+    if isinstance(value, dict) and name in ("hooks", "enabledPlugins"):
+        # An event with no hooks, or a plugin set false, runs nothing.
+        return any(value.values())
+    return bool(value)
+
+
+def command_kinds(settings, repository, strict_mcp=False):
+    """The COMMAND_SETTINGS keys, and for a repository's file every name of
+    its env but INERT_SETTINGS_ENV and those refused on their own, through
+    which the settings have Claude run a command. Names only, never a value."""
+    # A file that turns hooks off may be outranked by one that turns them on,
+    # so a repository's own disableAllHooks proves nothing.
+    disabled = settings.get("disableAllHooks") is True and not repository
+    kinds = []
+    for name in COMMAND_SETTINGS:
+        if disabled and name in HOOK_SETTINGS:
+            continue
+        # Outside a repository the organization's key outranks an apiKeyHelper, which then never runs.
+        if name == "apiKeyHelper" and not repository:
+            continue
+        # These only add or approve MCP servers, which --strict-mcp-config leaves out.
+        if strict_mcp and name in ("enableAllProjectMcpServers", "enabledMcpjsonServers", "mcpServers"):
+            continue
+        if _declares(name, settings.get(name)):
+            kinds.append(name)
+    env = settings.get("env")
+    if repository and isinstance(env, dict):
+        names = sorted(name for name in env if isinstance(name, str)
+                       and not _matches(name, INERT_SETTINGS_ENV + HOSTILE_SETTINGS_ENV + PROXY_ENV))
+        kinds += ["env %s" % name for name in names[:ENV_NAMES_SHOWN]]
+        if len(names) > ENV_NAMES_SHOWN:
+            kinds.append("and %d more env names" % (len(names) - ENV_NAMES_SHOWN))
+    return kinds
+
+
 def _load(source):
     """(settings, None) or (None, why it cannot be checked). A file that is
     not there is no settings, unless the command named it."""
@@ -391,7 +515,7 @@ def _load(source):
     return (settings if isinstance(settings, dict) else {}), None
 
 
-def _check(source, settings, inspection):
+def _check(source, settings, inspection, strict_mcp=False):
     where, scope = source.where, source.scope
     repository = scope in REPOSITORY_SCOPES
     fix = SETTINGS_FIXES[scope]
@@ -420,27 +544,27 @@ def _check(source, settings, inspection):
                                    % (where, ", ".join(telemetry)))
     if settings.get("otelHeadersHelper"):
         inspection.warnings.append("%s has an otelHeadersHelper, so the cost may not reach grazr" % where)
-    hooks = settings.get("hooks")
-    # A file that turns hooks off may be outranked by one that turns them on,
-    # so a repository's own disableAllHooks proves nothing.
-    disabled = settings.get("disableAllHooks") is True and not repository
-    defined = isinstance(hooks, dict) and any(hooks.values()) and not disabled
-    # otelHeadersHelper is a command Claude runs with its environment, as a hook is.
-    if defined or settings.get("otelHeadersHelper"):
-        inspection.hooks.append(source)
+    kinds = command_kinds(settings, repository, strict_mcp)
+    if kinds:
+        inspection.commands.append((source, kinds))
 
 
 def inspect_settings(config_dir, cwd, home, flags=(), managed=None):
     """What every settings source of the run says: refusals, warnings, and
-    the sources that define hooks."""
+    the sources, .mcp.json files included, that have Claude run a command."""
     inspection = Inspection([], [], [])
+    strict_mcp = _has(flags, (STRICT_MCP_FLAG,))
     for source in settings_sources(config_dir, cwd, home, flags, managed):
         settings, problem = _load(source)
         if problem:
             inspection.refusals.append("%s %s, so grazr cannot tell whether it sends the run elsewhere. Fix it, "
                                        "or run where Claude does not load it" % (source.where, problem))
         else:
-            _check(source, settings, inspection)
+            _check(source, settings, inspection, strict_mcp)
+    for source in mcp_json_sources(cwd, home, flags):
+        servers = _mcp_servers(source.path)
+        if servers:
+            inspection.commands.append((source, [servers]))
     return inspection
 
 
@@ -453,12 +577,18 @@ def environment_proxies(environ):
     return None
 
 
-def _scopes(sources):
-    scopes = []
-    for source in sources:
-        if source.scope not in scopes:
-            scopes.append(source.scope)
-    return ", ".join(scopes)
+def _by_scope(commands):
+    """"user: hooks, statusLine; managed: hooks": each scope and its kinds."""
+    scopes = collections.OrderedDict()
+    for source, kinds in commands:
+        known = scopes.setdefault(source.scope, [])
+        known.extend(kind for kind in kinds if kind not in known)
+    return "; ".join("%s: %s" % (scope, ", ".join(kinds)) for scope, kinds in scopes.items())
+
+
+def command_flags(flags):
+    """The COMMAND_FLAGS a direct claude was given, by name."""
+    return [name for name in COMMAND_FLAGS if _has(flags, (name,))]
 
 
 # The receiver.
@@ -931,32 +1061,38 @@ class Run:
 
     def check_settings(self, direct):
         """Refuse a run the settings it would load send elsewhere, or whose
-        repository hooks would get the key; say the rest. Only a direct
-        claude's own flags are known: an SDK script's options are its own."""
+        repository-supplied commands would get the key; say the rest. Only a
+        direct claude's own flags are known: an SDK script's options are its own."""
         options = self.options
         flags = _claude_flags(options.command) if direct else []
         home = self.environ.get("HOME") or os.path.expanduser("~")
         inspection = inspect_settings(self.runtime.paths.config_dir, self.cwd, home, flags, self.managed)
         if inspection.refusals:
             raise Refused(("\n" + PREFIX).join(inspection.refusals))
-        exposed = inspection.hooks if options.key_via == "env" else []
-        repository = [source for source in exposed if source.scope in REPOSITORY_SCOPES]
-        if repository and not options.allow_project_hooks:
+        exposed = inspection.commands if options.key_via == "env" else []
+        repository = [(source, kinds) for source, kinds in exposed if source.scope in REPOSITORY_SCOPES]
+        if repository and not options.allow_project_commands:
             raise Refused(
-                "%s define%s hooks, which would receive this run's API key in their environment, and a "
-                "repository's hooks are its own, not yours. %s, or pass %s if you trust them" % (
-                    ", ".join(source.where for source in repository), "s" if len(repository) == 1 else "",
+                "%s suppl%s commands that Claude would run with this run's API key in their environment, and a "
+                "repository's commands are its own, not yours. %s, or pass %s if you trust them" % (
+                    "; ".join("%s (%s)" % (source.where, ", ".join(kinds)) for source, kinds in repository),
+                    "ies" if len(repository) == 1 else "y",
                     "Run with --key-via fd, which keeps the key out of them, or run claude with --setting-sources "
-                    "user, which does not load them" if direct else "Run from another directory",
-                    ALLOW_PROJECT_HOOKS))
+                    "user, which loads neither the project's settings nor its .mcp.json" if direct
+                    else "Run from another directory",
+                    ALLOW_PROJECT_COMMANDS))
         for warning in inspection.warnings:
             self.say(warning)
         proxies = environment_proxies(self.environ)
         if proxies:
             self.say(proxies)
         if exposed:
-            self.say("hooks in Claude's settings (%s) run with this run's API key in their environment%s" % (
-                _scopes(exposed), "; --key-via fd keeps it out of them" if direct else ""))
+            self.say("commands Claude would run (%s) get this run's API key in their environment%s" % (
+                _by_scope(exposed), "; --key-via fd keeps it out of them" if direct else ""))
+        given = command_flags(flags) if options.key_via == "env" else []
+        if given:
+            self.say("what %s load%s runs with this run's API key in its environment; --key-via fd keeps it out" % (
+                " and ".join(given), "s" if len(given) == 1 else ""))
 
     def attempt(self, record, direct, now):
         """One run of the command on one organization. Returns (exit code,

@@ -33,7 +33,8 @@ LEDGER = "ledger.jsonl"  # one line per run, the newest LEDGER_KEEP kept
 LOCK = "orgs.lock"
 LEDGER_KEEP = 500
 
-LABEL = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+# Not beginning with "-", which a command line would read as a flag (`org remove --all`).
+LABEL = re.compile(r"^(?!-)[A-Za-z0-9_-]{1,40}$")
 CENT = Decimal("0.01")
 MICRO = Decimal("0.000001")
 MINIMUM_RESERVE = Decimal("1.00")
@@ -106,7 +107,7 @@ def default_grant(plan):
 
 def check_label(label):
     if not isinstance(label, str) or not LABEL.match(label):
-        raise ValueError("A label is 1 to 40 letters, digits, - or _, got %r" % (label,))
+        raise ValueError("A label is 1 to 40 letters, digits, - or _, not beginning with -, got %r" % (label,))
     return label
 
 

@@ -43,7 +43,7 @@ Config = namedtuple(
 Runtime = namedtuple("Runtime", "paths store state_dir config")
 
 # Reported by `status --json`.
-VERSION = "0.4.7+fork.20"
+VERSION = "0.4.7+fork.22"
 
 DEFAULT_CONFIG = """\
 # Rotate when a limit group has less than this percent left.
@@ -1707,7 +1707,7 @@ def _dispatch(argv):
                                   "enrol --from DIR|--stdin --name NAME [--expect-email EMAIL] "
                                   "[--expect-organization UUID] [--json]",
                                   "login-export --from DIR", "login-discard --from DIR", "org ...",
-                                  "run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-hooks] "
+                                  "run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-commands] "
                                   "[--] COMMAND...",
                                   "cli-install [--dir DIR]"]
         ), file=sys.stderr)
@@ -2759,7 +2759,7 @@ def org_add(runtime=None, ask=None, ask_secret=None, confirm=None, verify=None, 
     now = now or datetime.now(timezone.utc)
     print("Add an organization to the API credit pool. Its monthly API credits are spent by headless "
           "runs on its API key only; your interactive sessions stay on the subscription.\n")
-    label = orgs.check_label(ask("label (letters, digits, - and _): ").strip())
+    label = orgs.check_label(ask("label (letters, digits, - and _, not beginning with -): ").strip())
     enrolled = accounts.load(paths, [])
     account = None
     if enrolled:
@@ -3197,7 +3197,7 @@ def org_merge(runtime=None, as_json=False, stdin=None, now=None):
 
 
 def run(arguments, runtime=None, **seams):
-    """`run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-hooks]
+    """`run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-commands]
     [--] COMMAND...`: the command on one organization's API key. See
     orgrun.py. Its stdout is the command's, so every word of grazr's goes to
     stderr."""
