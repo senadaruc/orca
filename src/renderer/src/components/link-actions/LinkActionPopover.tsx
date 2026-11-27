@@ -252,7 +252,7 @@ export function LinkActionPopover<TRequest extends LinkActionRequest>({
             <div key={group.key} role="group" aria-label={group.label}>
               <Separator className="my-0.5" />
               <div
-                className="truncate px-1.5 pt-1 pb-0.5 text-2xs font-semibold text-muted-foreground"
+                className="truncate px-1.5 pt-[5px] pb-[3px] text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
                 title={group.label}
               >
                 {group.label}
