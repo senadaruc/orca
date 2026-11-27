@@ -32,27 +32,38 @@ export function statusBarContributionRows(titles: readonly string[]): PluginCont
   }))
 }
 
-/** Each item's own title, else its command's. */
-export function menuItemTitles(
-  items: readonly { command: string; title?: string }[] | undefined,
+export type MenuContributionItem = { title: string; location: string }
+
+/** Each item's own title, else its command's, with the menu it joins. */
+export function menuContributionItems(
+  items: readonly { command: string; title?: string; location: string }[] | undefined,
   commands: readonly { id: string; title: string }[]
-): string[] {
-  return (items ?? []).map(
-    (item) =>
-      item.title || commands.find((command) => command.id === item.command)?.title || item.command
-  )
+): MenuContributionItem[] {
+  return (items ?? []).map((item) => ({
+    title:
+      item.title || commands.find((command) => command.id === item.command)?.title || item.command,
+    location: item.location
+  }))
 }
 
-export function menuContributionRows(titles: readonly string[]): PluginContribution[] {
-  const detail = translate(
-    'auto.components.settings.pluginContributions.terminalMenu',
-    'Terminal right-click menu'
-  )
-  return titles.map((title, index) => ({
+function menuLocationLabel(location: string): string {
+  return location === 'terminal/link'
+    ? translate(
+        'auto.components.settings.pluginContributions.terminalLinkMenu',
+        'Terminal link menu'
+      )
+    : translate(
+        'auto.components.settings.pluginContributions.terminalMenu',
+        'Terminal right-click menu'
+      )
+}
+
+export function menuContributionRows(items: readonly MenuContributionItem[]): PluginContribution[] {
+  return items.map((item, index) => ({
     key: `menus:${index}`,
     kind: 'menus',
-    title,
-    detail,
+    title: item.title,
+    detail: menuLocationLabel(item.location),
     tone: 'default'
   }))
 }

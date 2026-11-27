@@ -11,8 +11,9 @@ import { languageDisplayName } from '@/i18n/ui-intl-formatters'
 import { customEditorTakeover } from './plugin-custom-editor-takeover'
 import { fileList } from './plugin-contribution-file-list'
 import {
+  menuContributionItems,
   menuContributionRows,
-  menuItemTitles,
+  type MenuContributionItem,
   statusBarContributionRows,
   statusBarItemTitles,
   withMode
@@ -59,7 +60,7 @@ export type PluginContributionSource = {
   vmRecipes: readonly string[]
   newFiles: readonly { title: string; extension: string }[]
   statusBarItems: readonly string[]
-  menus: readonly string[]
+  menus: readonly MenuContributionItem[]
 }
 
 export const EMPTY_CONTRIBUTION_SOURCE: PluginContributionSource = {
@@ -108,7 +109,7 @@ export function manifestContributionSource(manifest: PluginManifest): PluginCont
     vmRecipes: contributes.vmRecipes.map((recipe) => nameFromContributionPath(recipe.path)),
     newFiles: contributes.newFiles,
     statusBarItems: statusBarItemTitles(contributes.statusBarItems),
-    menus: menuItemTitles(contributes.menus, contributes.commands)
+    menus: menuContributionItems(contributes.menus, contributes.commands)
   }
 }
 
@@ -148,7 +149,7 @@ export function summaryContributionSource(
     vmRecipes: of('vmRecipes').map((item) => nameFromContributionPath(item.name)),
     newFiles: of('newFiles').map((item) => ({ title: item.name, extension: item.detail ?? '' })),
     statusBarItems: of('statusBarItems').map((item) => item.name),
-    menus: of('menus').map((item) => item.name)
+    menus: of('menus').map((item) => ({ title: item.name, location: item.detail ?? '' }))
   }
 }
 

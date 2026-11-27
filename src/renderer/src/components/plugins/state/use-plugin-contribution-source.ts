@@ -17,7 +17,10 @@ import {
   manifestContributionSource,
   type PluginContributionSource
 } from '../presentation/plugin-contributions'
-import { menuItemTitles, statusBarItemTitles } from '../presentation/plugin-contribution-row-labels'
+import {
+  menuContributionItems,
+  statusBarItemTitles
+} from '../presentation/plugin-contribution-row-labels'
 
 /** What an installed plugin adds right now, from Orca's live registrations; empty for others. */
 function useInstalledPluginContributionSource(
@@ -52,7 +55,7 @@ function useInstalledPluginContributionSource(
       vmRecipes: plugin.vmRecipes?.map((recipe) => recipe.name) ?? [],
       newFiles: plugin.newFiles ?? [],
       statusBarItems: statusBarItemTitles(plugin.statusBarItems),
-      menus: menuItemTitles(plugin.menus, plugin.commands)
+      menus: menuContributionItems(plugin.menus, plugin.commands)
     }
   }, [plugin, appThemes, terminalThemes, iconThemes, syntaxes, languagePacks, failures])
 }

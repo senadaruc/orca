@@ -9,7 +9,8 @@ import { readTerminalClipboardSelection } from './clipboard/terminal-clipboard-s
 import { resolveTerminalHandleForPane } from './clipboard/terminal-handle-copy'
 import { readTerminalContextMenuLink } from './links/terminal-context-menu-link'
 
-/** Runs a plugin's terminal right-click item with what was right-clicked as its `args`. */
+/** Runs a plugin's terminal menu item with what was right-clicked, or the clicked link of a
+ *  `terminal/link` item, as its `args`. */
 export function runPluginTerminalMenuItem(
   item: ActivePluginTerminalMenuItem,
   context: {
@@ -18,12 +19,18 @@ export function runPluginTerminalMenuItem(
     worktreeId: string
     ptyId: string | null
     cwd: string | null
+    /** The clicked link; `terminal/link` items act on it instead of the right-click target. */
+    linkUrl?: string
   }
 ): void {
   const { pane, tabId } = context
+  const fromLinkMenu = item.location === 'terminal/link'
   // Why before any await: the selection may change once the terminal has focus again.
-  const selection = item.readsTerminal ? readTerminalClipboardSelection(pane.terminal) : ''
-  const linkUrl = readTerminalContextMenuLink(pane.terminal)
+  const selection =
+    item.readsTerminal && !fromLinkMenu ? readTerminalClipboardSelection(pane.terminal) : ''
+  const linkUrl = fromLinkMenu
+    ? (context.linkUrl ?? null)
+    : readTerminalContextMenuLink(pane.terminal)
   pane.terminal.focus()
   void resolveTerminalHandleForPane({
     tabId,

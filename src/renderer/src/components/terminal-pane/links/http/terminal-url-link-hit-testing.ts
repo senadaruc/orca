@@ -106,6 +106,7 @@ function handleTerminalReviewItemLink(
   return requestTerminalLinkAction(event, deps.linkActionContext, {
     destination: deps.actionDestination ?? url,
     kind: 'url',
+    linkUrl: url,
     primary: {
       orcaView: true,
       label: translate('auto.components.sidebar.WorktreeCardMeta.2c67730e07', 'Open in Orca'),
@@ -143,6 +144,7 @@ export function handleTerminalHttpLink(
   return requestTerminalLinkAction(event, deps.linkActionContext, {
     destination: deps.actionDestination ?? url,
     kind: 'url',
+    linkUrl: url,
     ...buildHttpLinkActions(
       deps.actionDestinations,
       (destination) =>

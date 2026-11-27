@@ -1492,9 +1492,10 @@
         "location": {
           "type": "string",
           "enum": [
-            "terminal/context"
+            "terminal/context",
+            "terminal/link"
           ],
-          "description": "Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH.",
+          "description": "Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH. `terminal/link`: the menu a click on an http or https link in a terminal pane opens, after Orca’s own entries; needs the `terminal:read` capability.",
           "x-orca-since": "1.4.253",
           "examples": [
             "terminal/context"
@@ -1505,7 +1506,7 @@
           "minLength": 1,
           "maxLength": 256,
           "pattern": "^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$",
-          "description": "Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked as its `args`.",
+          "description": "Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked or clicked as its `args`.",
           "x-orca-since": "1.4.253",
           "examples": [
             "chat.share"
@@ -1522,7 +1523,7 @@
           "maxLength": 64
         },
         "when": {
-          "description": "`selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability.",
+          "description": "`selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability. A `terminal/link` item always has a link, so it takes only `always` or `link`.",
           "x-orca-since": "1.4.253",
           "examples": [
             "selection"
@@ -1540,7 +1541,7 @@
         "command"
       ],
       "additionalProperties": false,
-      "description": "An item in one of Orca’s menus, shown under the plugin’s name. Requires the `declarative` profile. A `terminal/context` worker command's handler gets `args` `{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }`: `workspaceId` and `paneKey` as `agent.status.changed` names them (null for the floating terminal), `terminalId` as `terminal.read` takes it. `selectionText` (cut at 16384 UTF-16 units, then `selectionTruncated`), `linkUrl` (an http or https link under the pointer, at most 2048 characters) and `cwd` (the terminal's directory on its host) come only with `terminal:read`."
+      "description": "An item in one of Orca’s menus, shown under the plugin’s name. Requires the `declarative` profile. A `terminal/context` worker command's handler gets `args` `{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }`: `workspaceId` and `paneKey` as `agent.status.changed` names them (null for the floating terminal), `terminalId` as `terminal.read` takes it. `selectionText` (cut at 16384 UTF-16 units, then `selectionTruncated`), `linkUrl` (an http or https link under the pointer, at most 2048 characters) and `cwd` (the terminal's directory on its host) come only with `terminal:read`. A `terminal/link` command gets the same `args` with `linkUrl` always set to the clicked link and no selection fields."
     },
     "Capability": {
       "type": "object",

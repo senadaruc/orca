@@ -7,7 +7,8 @@ import { pluginFieldDoc } from '../manifest/plugin-schema-field-docs'
 export const PLUGIN_MENUS_SINCE = '1.4.253'
 export const PLUGIN_MENU_ITEM_LIMIT = 16
 export const PLUGIN_MENU_TITLE_MAX_LENGTH = 64
-export const PLUGIN_MENU_LOCATIONS = ['terminal/context'] as const
+export const PLUGIN_MENU_LOCATIONS = ['terminal/context', 'terminal/link'] as const
+export type PluginMenuLocation = (typeof PLUGIN_MENU_LOCATIONS)[number]
 export const PLUGIN_MENU_WHEN = ['always', 'selection', 'link'] as const
 /** Terminal output reaches the command only with this capability. */
 export const PLUGIN_TERMINAL_MENU_READ_CAPABILITY = 'terminal:read'
@@ -24,14 +25,14 @@ export const pluginMenuItemContributionSchema = z
       .enum(PLUGIN_MENU_LOCATIONS)
       .meta(
         pluginFieldDoc(
-          'Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH.',
+          'Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH. `terminal/link`: the menu a click on an http or https link in a terminal pane opens, after Orca’s own entries; needs the `terminal:read` capability.',
           SINCE,
           ['terminal/context']
         )
       ),
     command: pluginCommandIdSchema.meta(
       pluginFieldDoc(
-        'Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked as its `args`.',
+        'Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked or clicked as its `args`.',
         SINCE,
         ['chat.share']
       )
@@ -48,7 +49,7 @@ export const pluginMenuItemContributionSchema = z
       .optional()
       .meta(
         pluginFieldDoc(
-          '`selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability.',
+          '`selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability. A `terminal/link` item always has a link, so it takes only `always` or `link`.',
           SINCE,
           ['selection']
         )
@@ -57,10 +58,15 @@ export const pluginMenuItemContributionSchema = z
   .strict()
   .meta({
     id: 'MenuItemContribution',
-    description: `An item in one of Orca’s menus, shown under the plugin’s name. Requires the \`declarative\` profile. A \`terminal/context\` worker command's handler gets \`args\` \`{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }\`: \`workspaceId\` and \`paneKey\` as \`agent.status.changed\` names them (null for the floating terminal), \`terminalId\` as \`terminal.read\` takes it. \`selectionText\` (cut at ${PLUGIN_TERMINAL_MENU_SELECTION_MAX_LENGTH} UTF-16 units, then \`selectionTruncated\`), \`linkUrl\` (an http or https link under the pointer, at most ${PLUGIN_TERMINAL_MENU_LINK_MAX_LENGTH} characters) and \`cwd\` (the terminal's directory on its host) come only with \`terminal:read\`.`
+    description: `An item in one of Orca’s menus, shown under the plugin’s name. Requires the \`declarative\` profile. A \`terminal/context\` worker command's handler gets \`args\` \`{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }\`: \`workspaceId\` and \`paneKey\` as \`agent.status.changed\` names them (null for the floating terminal), \`terminalId\` as \`terminal.read\` takes it. \`selectionText\` (cut at ${PLUGIN_TERMINAL_MENU_SELECTION_MAX_LENGTH} UTF-16 units, then \`selectionTruncated\`), \`linkUrl\` (an http or https link under the pointer, at most ${PLUGIN_TERMINAL_MENU_LINK_MAX_LENGTH} characters) and \`cwd\` (the terminal's directory on its host) come only with \`terminal:read\`. A \`terminal/link\` command gets the same \`args\` with \`linkUrl\` always set to the clicked link and no selection fields.`
   })
 
 export type PluginMenuItemContribution = z.infer<typeof pluginMenuItemContributionSchema>
+
+/** Items that pass terminal output (selection or link) to their command need `terminal:read`. */
+export function pluginMenuItemReadsTerminal(item: { location: string; when?: string }): boolean {
+  return item.location === 'terminal/link' || item.when === 'selection' || item.when === 'link'
+}
 
 export function validatePluginMenus(
   manifest: {
@@ -95,11 +101,19 @@ export function validatePluginMenus(
       })
     }
     placed.add(key)
-    if ((item.when === 'selection' || item.when === 'link') && !canRead) {
+    if (item.location === 'terminal/link' && item.when === 'selection') {
       ctx.addIssue({
         code: 'custom',
         path: [...path, 'when'],
-        message: `${item.when} requires the ${PLUGIN_TERMINAL_MENU_READ_CAPABILITY} capability`
+        message: 'a terminal/link item has a link and never a selection: use "always" or "link"'
+      })
+    }
+    if (pluginMenuItemReadsTerminal(item) && !canRead) {
+      const field = item.location === 'terminal/link' ? 'location' : 'when'
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, field],
+        message: `${item[field]} requires the ${PLUGIN_TERMINAL_MENU_READ_CAPABILITY} capability`
       })
     }
   }

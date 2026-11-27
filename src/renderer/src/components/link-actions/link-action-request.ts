@@ -4,6 +4,13 @@ export type LinkActionKind = 'url' | 'file' | 'workspace' | 'terminal' | 'task'
 
 export type LinkAction = HttpLinkAction
 
+/** Rows shown under their owner's name, such as one plugin's items. */
+export type LinkActionGroup = {
+  key: string
+  label: string
+  actions: readonly (LinkAction & { key: string })[]
+}
+
 /** A pending destination choice for one clicked link, anchored at the pointer. */
 export type LinkActionRequest = {
   anchorX: number

@@ -16,7 +16,11 @@ export type TerminalLinkActionKind = LinkActionKind
 
 export type TerminalLinkAction = LinkAction
 
-export type TerminalLinkActionRequest = LinkActionRequest & { paneId: number }
+export type TerminalLinkActionRequest = LinkActionRequest & {
+  paneId: number
+  /** The http(s) URL a `url` request opens, which `destination` may only abbreviate. */
+  linkUrl?: string
+}
 
 export type TerminalLinkActionRequester = (request: TerminalLinkActionRequest) => void
 
@@ -41,7 +45,7 @@ export function closeTerminalLinkActionRequest(
 
 type LinkActionDetails = Pick<
   TerminalLinkActionRequest,
-  'destination' | 'copyValue' | 'kind' | 'primary' | 'alternate' | 'secondaryActions'
+  'destination' | 'copyValue' | 'kind' | 'primary' | 'alternate' | 'secondaryActions' | 'linkUrl'
 >
 
 export function requestTerminalLinkAction(

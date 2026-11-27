@@ -214,14 +214,14 @@ An item in the status bar. Requires the `declarative` profile; a `trusted-worker
 
 ## MenuItemContribution
 
-An item in one of Orca’s menus, shown under the plugin’s name. Requires the `declarative` profile. A `terminal/context` worker command's handler gets `args` `{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }`: `workspaceId` and `paneKey` as `agent.status.changed` names them (null for the floating terminal), `terminalId` as `terminal.read` takes it. `selectionText` (cut at 16384 UTF-16 units, then `selectionTruncated`), `linkUrl` (an http or https link under the pointer, at most 2048 characters) and `cwd` (the terminal's directory on its host) come only with `terminal:read`.
+An item in one of Orca’s menus, shown under the plugin’s name. Requires the `declarative` profile. A `terminal/context` worker command's handler gets `args` `{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }`: `workspaceId` and `paneKey` as `agent.status.changed` names them (null for the floating terminal), `terminalId` as `terminal.read` takes it. `selectionText` (cut at 16384 UTF-16 units, then `selectionTruncated`), `linkUrl` (an http or https link under the pointer, at most 2048 characters) and `cwd` (the terminal's directory on its host) come only with `terminal:read`. A `terminal/link` command gets the same `args` with `linkUrl` always set to the clicked link and no selection fields.
 
 | Field | Type | Required | Since | Description |
 | --- | --- | --- | --- | --- |
-| `location` | `"terminal/context"` | yes | 1.4.253 | Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH. Example: `"terminal/context"` |
-| `command` | string | yes | 1.4.253 | Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked as its `args`. Example: `"chat.share"` |
+| `location` | `"terminal/context"` \| `"terminal/link"` | yes | 1.4.253 | Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH. `terminal/link`: the menu a click on an http or https link in a terminal pane opens, after Orca’s own entries; needs the `terminal:read` capability. Example: `"terminal/context"` |
+| `command` | string | yes | 1.4.253 | Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked or clicked as its `args`. Example: `"chat.share"` |
 | `title` | string | no | 1.4.253 | Text of the item. Defaults to the command's title. Example: `"Share in team chat"` |
-| `when` | `"always"` \| `"selection"` \| `"link"` | no | 1.4.253 | `selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability. Example: `"selection"` |
+| `when` | `"always"` \| `"selection"` \| `"link"` | no | 1.4.253 | `selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability. A `terminal/link` item always has a link, so it takes only `always` or `link`. Example: `"selection"` |
 
 ## Capability
 

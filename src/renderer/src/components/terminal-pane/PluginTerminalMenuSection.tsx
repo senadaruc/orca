@@ -33,7 +33,7 @@ export function PluginTerminalMenuSection({
 }: {
   target: PluginTerminalMenuTarget
 }): React.JSX.Element | null {
-  const groups = usePluginTerminalMenuGroups()
+  const groups = usePluginTerminalMenuGroups('terminal/context')
     .map((group) => ({ ...group, items: group.items.filter((item) => isShown(item, target)) }))
     .filter((group) => group.items.length > 0)
   if (groups.length === 0) {

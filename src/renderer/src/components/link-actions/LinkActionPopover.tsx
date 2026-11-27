@@ -1,30 +1,35 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
-import { Check, Copy, ExternalLink, Globe, MonitorUp, Settings } from 'lucide-react'
+import { Blocks, Check, Copy, ExternalLink, Globe, MonitorUp, Settings } from 'lucide-react'
 import { toast } from 'sonner'
 import { ShortcutKeyCombo } from '@/components/ShortcutKeyCombo'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useClipboardTextCopyFeedback } from '@/hooks/use-clipboard-text-copy-feedback'
 import { translate } from '@/i18n/i18n'
 import { BROWSER_TERMINAL_LINK_ACTIONS_SETTINGS_TARGET_ID } from '@/lib/settings-navigation-types'
 import { useAppStore } from '@/store'
-import type { LinkAction, LinkActionRequest } from './link-action-request'
+import type { LinkAction, LinkActionGroup, LinkActionRequest } from './link-action-request'
 
 type LinkActionPopoverProps<TRequest extends LinkActionRequest> = {
   request: TRequest | null
   onClose: (dismissed?: TRequest) => void
   onPointerDownOutside?: (event: Event) => void
   onOpenSettings?: (() => void) | null
+  /** Rows after the request's own, each group under its owner's name (plugins). */
+  actionGroups?: readonly LinkActionGroup[]
 }
 
 function ActionRow({
   action,
   shortcut,
+  icon,
   onRun
 }: {
   action: LinkAction
   shortcut: 'primary' | 'alternate' | null
+  icon?: React.ReactNode
   onRun: () => void
 }): React.JSX.Element {
   const isMac = navigator.userAgent.includes('Mac')
@@ -44,6 +49,7 @@ function ActionRow({
       {action.external === true ? <ExternalLink className="size-3.5" /> : null}
       {action.external === false ? <Globe className="size-3.5" /> : null}
       {action.orcaView === true ? <MonitorUp className="size-3.5" /> : null}
+      {icon}
       <span className="min-w-0 flex-1 truncate text-left" title={action.label}>
         {action.label}
       </span>
@@ -58,7 +64,8 @@ export function LinkActionPopover<TRequest extends LinkActionRequest>({
   request,
   onClose,
   onPointerDownOutside,
-  onOpenSettings
+  onOpenSettings,
+  actionGroups
 }: LinkActionPopoverProps<TRequest>): React.JSX.Element {
   const openSettingsPage = useAppStore((state) => state.openSettingsPage)
   const openSettingsTarget = useAppStore((state) => state.openSettingsTarget)
@@ -242,6 +249,26 @@ export function LinkActionPopover<TRequest extends LinkActionRequest>({
               shortcut={null}
               onRun={() => runAction(action)}
             />
+          ))}
+          {actionGroups?.map((group) => (
+            <div key={group.key} role="group" aria-label={group.label}>
+              <Separator className="my-0.5" />
+              <div
+                className="truncate px-1.5 pt-1 pb-0.5 text-2xs font-semibold text-muted-foreground"
+                title={group.label}
+              >
+                {group.label}
+              </div>
+              {group.actions.map((action) => (
+                <ActionRow
+                  key={action.key}
+                  action={action}
+                  shortcut={null}
+                  icon={<Blocks className="size-3.5" />}
+                  onRun={() => runAction(action)}
+                />
+              ))}
+            </div>
           ))}
         </PopoverContent>
       ) : null}

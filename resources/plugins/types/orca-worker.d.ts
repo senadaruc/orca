@@ -35,8 +35,9 @@ declare module 'orca/worker' {
 
   /** `signal` aborts when Orca stops waiting for the command. */
   export type CommandContext = { signal: AbortSignal }
-  /** `args` of a command run from a `contributes.menus` `terminal/context` item. `selectionText`,
-   *  `linkUrl` and `cwd` arrive only with `terminal:read`. */
+  /** `args` of a command run from a `contributes.menus` `terminal/context` or `terminal/link`
+   *  item. `selectionText`, `linkUrl` and `cwd` arrive only with `terminal:read`; a
+   *  `terminal/link` item always gets `linkUrl` (the clicked link) and never the selection. */
   export type TerminalMenuArgs = {
     source: 'terminal'
     /** As `agent.status.changed` names it; null for the floating terminal. */

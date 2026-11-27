@@ -58,4 +58,29 @@ describe('contributes.menus', () => {
       issues(manifest([{ location: 'terminal/context', command: 'chat.share', when: 'always' }]))
     ).toBe('')
   })
+
+  it('needs terminal:read for every link popover item and refuses selection there', () => {
+    expect(issues(manifest([{ location: 'terminal/link', command: 'chat.share' }]))).toContain(
+      'terminal/link requires the terminal:read capability'
+    )
+    expect(
+      issues(
+        manifest(
+          [{ location: 'terminal/link', command: 'chat.share', when: 'selection' }],
+          [{ kind: 'terminal:read' }]
+        )
+      )
+    ).toContain('a terminal/link item has a link and never a selection')
+    expect(
+      issues(
+        manifest(
+          [
+            { location: 'terminal/link', command: 'chat.share', when: 'link' },
+            { location: 'terminal/context', command: 'chat.share' }
+          ],
+          [{ kind: 'terminal:read' }]
+        )
+      )
+    ).toBe('')
+  })
 })

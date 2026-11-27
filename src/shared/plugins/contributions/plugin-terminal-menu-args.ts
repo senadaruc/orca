@@ -4,7 +4,8 @@ import {
   PLUGIN_TERMINAL_MENU_SELECTION_MAX_LENGTH
 } from './plugin-menu-contribution'
 
-/** What a terminal right-click item's worker command receives as `args`; plain data only. */
+/** What a terminal menu item's worker command receives as `args`; plain data only. A
+ *  `terminal/link` item always gets `linkUrl` and never the selection. */
 export type PluginTerminalMenuArgs = {
   source: 'terminal'
   /** As `agent.status.changed` names it; null for the floating terminal. */
