@@ -41,6 +41,8 @@ class FileStore:
     """Linux has no keychain: Claude keeps the live credential in a file only
     the owner can read, and grazr parks copies with the same protection."""
 
+    KIND = "file"
+
     def __init__(self, live_path, parked_dir):
         self.live_path = live_path
         self.parked_dir = parked_dir
@@ -84,6 +86,24 @@ class FileStore:
         except FileNotFoundError:
             pass
 
+    def read_org_key(self, org_id):
+        return self._read(self._org_key_path(org_id))
+
+    def write_org_key(self, org_id, key):
+        directory = os.path.dirname(self._org_key_path(org_id))
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        os.chmod(directory, 0o700)
+        self._write(self._org_key_path(org_id), key)
+
+    def discard_org_key(self, org_id):
+        try:
+            os.unlink(self._org_key_path(org_id))
+        except FileNotFoundError:
+            pass
+
+    def _org_key_path(self, org_id):
+        return org_key_path(os.path.dirname(self.parked_dir), org_id)
+
     def _parked_path(self, account_id):
         return os.path.join(self.parked_dir, account_id + ".json")
 
@@ -117,6 +137,16 @@ def default_store(isolated, config_dir, state_dir, keychain_account):
     )
 
 
+def org_key_store(store, state_dir, kind):
+    """The store an organization's key was written to: the host's own, or,
+    for a key `org import --store file` put in owner-only files on a host
+    whose own store is the keychain, those files. Built as the shim builds
+    the store it reads a pin token from."""
+    if kind == FileStore.KIND and getattr(store, "KIND", None) != FileStore.KIND:
+        return FileStore(None, os.path.join(state_dir, "credentials"))
+    return store
+
+
 def token_path(state_dir, account_id):
     """Where Linux keeps an account's pin token."""
     return os.path.join(state_dir, "tokens", account_id)
@@ -125,6 +155,16 @@ def token_path(state_dir, account_id):
 def token_service(account_id):
     """The keychain item for an account's pin token."""
     return "grazr-token-%s" % account_id
+
+
+def org_key_path(state_dir, org_id):
+    """Where Linux keeps a pooled organization's API key."""
+    return os.path.join(state_dir, "org-keys", org_id)
+
+
+def org_key_service(org_id):
+    """The keychain item for a pooled organization's API key."""
+    return "grazr-orgkey-%s" % org_id
 
 
 def service_name(config_dir=None):
@@ -140,11 +180,15 @@ def service_name(config_dir=None):
 def _scrubbed(stderr):
     """security echoes the tail of the blob in its error and the message
     reaches the plugin log. Scrub before trimming, or the cut can leave a hex
-    fragment too short to match."""
-    return re.sub(r"[0-9a-f]{8,}", "<hex>", stderr.strip())[:200]
+    fragment too short to match. Anything shaped like an Anthropic key or
+    token goes too, whole."""
+    text = re.sub(r"sk-ant-[A-Za-z0-9_-]*", "<key>", stderr.strip())
+    return re.sub(r"[0-9a-f]{8,}", "<hex>", text)[:200]
 
 
 class KeychainStore:
+    KIND = "keychain"
+
     def __init__(self, service, keychain_account, spawn=subprocess.run):
         self.service = service
         self.keychain_account = keychain_account
@@ -192,17 +236,29 @@ class KeychainStore:
         self._install(token_service(account_id), token)
 
     def discard_token(self, account_id):
+        self._delete(token_service(account_id), "token")
+
+    def read_org_key(self, org_id):
+        return self._read(org_key_service(org_id))
+
+    def write_org_key(self, org_id, key):
+        self._install(org_key_service(org_id), key)
+
+    def discard_org_key(self, org_id):
+        self._delete(org_key_service(org_id), "organization key")
+
+    def _delete(self, service, what):
+        """An item already gone is what the caller wanted."""
         try:
             completed = self._spawn(
-                [SECURITY_BIN, "delete-generic-password", "-s", token_service(account_id),
-                 "-a", self.keychain_account],
+                [SECURITY_BIN, "delete-generic-password", "-s", service, "-a", self.keychain_account],
                 capture_output=True,
                 timeout=SECURITY_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired:
             raise RuntimeError("The keychain did not answer within %ds" % SECURITY_TIMEOUT_SECONDS)
         if getattr(completed, "returncode", 0) not in (0, ITEM_NOT_FOUND):
-            raise RuntimeError("The keychain refused to delete the token")
+            raise RuntimeError("The keychain refused to delete the %s" % what)
 
     def _parked_service(self, account_id):
         return "grazr-%s" % account_id

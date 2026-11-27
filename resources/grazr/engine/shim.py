@@ -36,7 +36,8 @@ def pinned_env(environ, state=STATE, read_token=None, clock=time.time):
     """The environment to start Claude with, and a warning or None. Only a pane
     pinned to an account with a current token changes anything."""
     pane = environ.get("HERDR_PANE_ID")
-    if not pane:
+    # A `grazr run` spends an organization's API key, which a pin's token would outrank.
+    if not pane or environ.get("GRAZR_RUN_ORG"):
         return dict(environ), None
     sys.path.insert(0, os.path.join(state, "lib"))
     import pins

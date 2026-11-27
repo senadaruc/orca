@@ -3,7 +3,8 @@
 Entry points: statusline (Claude's status-line command, after every message),
 decide (detached from it), failure (Claude's StopFailure hook) and recover
 (detached from it), tag (a Herdr event), install, uninstall and swap
-(Herdr actions), enrol and status (popup panes). All Herdr I/O lives here.
+(Herdr actions), enrol and status (popup panes), and run, a headless
+command on the API credit pool (orgrun.py). All Herdr I/O lives here.
 Claude's own files live in claude.py, the accounts grazr enrolled in
 accounts.py, where credentials are kept in stores.py, and the decision itself
 is core.decide.
@@ -26,6 +27,9 @@ import accounts
 import atomic
 import claude
 import core
+import orgrun
+import orgs
+import orgsync
 import pins
 import stores
 
@@ -39,7 +43,7 @@ Config = namedtuple(
 Runtime = namedtuple("Runtime", "paths store state_dir config")
 
 # Reported by `status --json`.
-VERSION = "0.4.7+fork.15"
+VERSION = "0.4.7+fork.20"
 
 DEFAULT_CONFIG = """\
 # Rotate when a limit group has less than this percent left.
@@ -705,6 +709,18 @@ def _config_path():
     return os.path.join(directory, "config.env")
 
 
+# Set in the environment of a headless run on a pooled organization's API key.
+# That run spends the organization's credits, not the subscription, so the
+# rotation's hooks must neither block nor move the subscription account for it.
+RUN_ORG_ENV = orgrun.RUN_ORG_ENV
+
+
+def pooled_run():
+    """Whether this process is a headless run on a pooled organization's key.
+    Read each time, as managed_claude_home is."""
+    return bool(os.environ.get(RUN_ORG_ENV))
+
+
 # Said by the refusal and by `status`, so the two cannot drift apart.
 MANAGED_NOTICE = (
     "runs an Orca-managed Claude account (%s); "
@@ -735,7 +751,7 @@ def statusline(runtime=None, payload=None, spawn=subprocess.run, detach=None):
     state_dir = runtime.state_dir if runtime else _state_dir()
     print(_previous_bar(state_dir, payload, spawn), end="", flush=True)
     # Orca's usage chip is the bar printed above. Nothing below runs in a managed pane.
-    if managed_claude_home():
+    if managed_claude_home() or pooled_run():
         return 0
     runtime = runtime or _runtime()
     paths, store, state_dir, config = runtime
@@ -1204,7 +1220,7 @@ def decide(runtime=None):
     that recorded it, so Claude cancelling that cannot stop a swap half way.
     The parked accounts are read afterwards, so their requests never hold up
     a swap that is due now."""
-    if managed_claude_home():
+    if managed_claude_home() or pooled_run():
         return 0
     runtime = runtime or _runtime()
     try:
@@ -1272,7 +1288,8 @@ def failure(runtime=None, payload=None, detach=None):
     live when the hook fired."""
     payload = sys.stdin.read() if payload is None else payload
     # Before the runtime: building one creates the accounts dir and reads config.
-    if managed_claude_home():
+    # A pooled run's refusal is about its organization's credits, never the subscription.
+    if managed_claude_home() or pooled_run():
         return 0
     runtime = runtime or _runtime()
     paths, _, state_dir, config = runtime
@@ -1640,6 +1657,14 @@ def _dispatch(argv):
         "notices-drain": notices_drain,
     }
     command = argv[1] if len(argv) > 1 else ""
+    if command == "org":
+        # The API credit pool, with verbs of its own. See orgs.py.
+        return org(argv[2:])
+    if command == "run":
+        # A headless command on the pool; everything after grazr's flags is the command.
+        return run(argv[2:])
+    if command == "cli-install" and (len(argv) == 2 or (len(argv) == 4 and argv[2] == "--dir" and argv[3])):
+        return cli_install(directory=argv[3] if len(argv) == 4 else None)
     if command == "install" and len(argv) == 3 and argv[2] == "--force":
         # Takes over a status line or hook that belongs to another grazr.
         return install(force=True)
@@ -1679,8 +1704,12 @@ def _dispatch(argv):
         print("usage: grazr.py %s" % "|".join(
             list(entry_points) + ["install --force", "pin PANE ACCOUNT", "unpin PANE", "token ACCOUNT",
                                   "token-forget ACCOUNT", "set ACCOUNTS|PINNED_ROTATION|ENABLED VALUE",
-                                  "enrol --from DIR|--stdin --name NAME [--expect-email EMAIL] [--json]",
-                                  "login-export --from DIR", "login-discard --from DIR"]
+                                  "enrol --from DIR|--stdin --name NAME [--expect-email EMAIL] "
+                                  "[--expect-organization UUID] [--json]",
+                                  "login-export --from DIR", "login-discard --from DIR", "org ...",
+                                  "run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-hooks] "
+                                  "[--] COMMAND...",
+                                  "cli-install [--dir DIR]"]
         ), file=sys.stderr)
         return 2
     return entry_points[command]()
@@ -1766,6 +1795,17 @@ def uninstall(runtime=None):
     paths, _, state_dir, _ = runtime or _runtime()
     print(claude.uninstall_statusline(paths.config_dir, _record_path(state_dir)))
     print(claude.uninstall_failure_hook(paths.config_dir, _failure_command(state_dir)))
+    # The pool's keys are not part of the connection, so disconnecting keeps them.
+    shim = _cli_path()
+    if _cli_ours(shim):
+        os.unlink(shim)
+        print("Removed the grazr command at %s" % shim)
+    pool = orgs.load(state_dir)
+    kept = [record for record in orgs.organizations(pool) if orgs.key_here(pool, record)]
+    if kept:
+        print("%d organization key%s of the credit pool stay%s stored; remove %s with: grazr.py org remove --all"
+              % (len(kept), "" if len(kept) == 1 else "s", "s" if len(kept) == 1 else "",
+                 "it" if len(kept) == 1 else "them"))
     return 0
 
 
@@ -1778,6 +1818,12 @@ def _shim_command(state_dir, entry="statusline"):
     command carries the directories herdr would have set. A host that sets
     GRAZR_STATE_DIR gets that pair instead, and the notifier choice rides
     along, since decide and recover inherit it from this command."""
+    return "%s %s" % (_engine_command(state_dir), entry)
+
+
+def _engine_command(state_dir):
+    """This engine with this host's directories, as a shell command line:
+    what the hooks run, and the `grazr` command execs."""
     config_dir = shlex.quote(os.path.dirname(_config_path()))
     if os.environ.get("GRAZR_STATE_DIR"):
         pair = "GRAZR_STATE_DIR=%s GRAZR_CONFIG_DIR=%s" % (shlex.quote(state_dir), config_dir)
@@ -1789,7 +1835,7 @@ def _shim_command(state_dir, entry="statusline"):
     notifier = os.environ.get("GRAZR_NOTIFIER")
     if notifier:
         pair += " GRAZR_NOTIFIER=%s" % shlex.quote(notifier)
-    return "%s python3 %s %s" % (pair, shlex.quote(os.path.abspath(__file__)), entry)
+    return "%s python3 %s" % (pair, shlex.quote(os.path.abspath(__file__)))
 
 
 def _failure_command(state_dir):
@@ -1902,7 +1948,8 @@ def status_report(runtime, now=None):
     live = _live_config(paths)
     live_oauth = _oauth_of(live)
     plans = {entry.id: _account_plan(paths, entry.id, active, live_oauth) for entry in everyone}
-    unused_resets = _unused_resets(state_dir, live, active, now)
+    logins = {entry.id: _login_of(paths, entry.id) for entry in everyone}
+    unused_resets = _unused_resets(paths, state_dir, live, active, now)
     return {
         "installed": statusline and failure_hook,
         "connection": {
@@ -1918,11 +1965,17 @@ def status_report(runtime, now=None):
             "name": _name_of(everyone, active),
             "enrolled": active in enrolled_ids,
             "in_order": active in ordered_ids,
+            # From the live login, so an organization that is not enrolled can still be named.
+            "email": _string_in(live_oauth, "emailAddress"),
+            "organization": _string_in(live_oauth, "organizationName"),
+            "organization_uuid": _string_in(live_oauth, "organizationUuid"),
         },
         "accounts": [
             {
                 "id": entry.id,
                 "name": entry.name,
+                "login": logins[entry.id][0],
+                "organization_uuid": logins[entry.id][1],
                 "email": _email_of(paths, entry.id),
                 "organization": _organization_of(paths, entry.id),
                 "plan": plans[entry.id],
@@ -1959,8 +2012,27 @@ def status_report(runtime, now=None):
         "last_rotation": last,
         "last_reported": _last_decision(state_dir),
         "managed_profile": managed_claude_home(),
+        "pool": _pool_report(state_dir, everyone, now),
         "version": VERSION,
     }
+
+
+def _pool_report(state_dir, everyone, now):
+    """The credit pool from its index alone: no key is read to report it. A
+    run whose process died before booking it is booked first, as a run of
+    unknown cost. A record too mangled to figure leaves the pool out rather
+    than the report."""
+    try:
+        orgs.settle_leftover_runs(state_dir, now)
+    except (OSError, ValueError):
+        pass
+    try:
+        return orgs.report(
+            orgs.load(state_dir), now, {entry.id: entry.name for entry in everyone}, orgs.last_runs(state_dir),
+            cli_installed=_cli_ours(_cli_path()),
+        )
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
 
 
 def _email_of(paths, identifier):
@@ -1970,6 +2042,22 @@ def _email_of(paths, identifier):
         return None
     email = oauth.get("emailAddress") if isinstance(oauth, dict) else None
     return email if isinstance(email, str) else None
+
+
+def _login_of(paths, identifier):
+    """(accountUuid, organizationUuid) of an account's record. A record that
+    stores no accountUuid is the login its id names, as before ids carried
+    organizations; an id is never split to find it."""
+    try:
+        login, organization = accounts.login_of(accounts.read(paths, identifier))
+    except (OSError, ValueError):
+        login, organization = None, None
+    return login or identifier, organization
+
+
+def _string_in(mapping, key):
+    value = mapping.get(key) if isinstance(mapping, dict) else None
+    return value if isinstance(value, str) else None
 
 
 def _organization_of(paths, identifier):
@@ -2002,21 +2090,32 @@ def _live_oauth(paths):
     return _oauth_of(_live_config(paths))
 
 
-def _noted_unused_reset(config):
+def _noted_unused_reset(paths, config, active):
     """(account id, note) from Claude Code's `unusedLimitResetStatusCache`, or
-    None when Claude holds no readable note. Its times are in milliseconds."""
+    None when Claude holds no readable note or it names no account grazr can
+    tell. Its times are in milliseconds. The note names a login only, not its
+    organization: the live login's is the active account's, another login's
+    is its one record's, and a login with several is left unknown."""
     note = config.get("unusedLimitResetStatusCache") if config else None
     try:
-        identifier, holds = note["accountUuid"], note["holdsUnusedReset"]
+        login, holds = note["accountUuid"], note["holdsUnusedReset"]
         checked_at, valid_until = note["checkedAt"] / 1000, note["validUntil"] / 1000
     except (TypeError, KeyError):
         return None
-    if not isinstance(identifier, str) or not identifier or not isinstance(holds, bool):
+    if not isinstance(login, str) or not login or not isinstance(holds, bool):
         return None
+    live = (_oauth_of(config) or {}).get("accountUuid")
+    if active is not None and isinstance(live, str) and live.lower() == login.lower():
+        identifier = active
+    else:
+        found = accounts.records_of_login(paths, login)
+        if len(found) != 1:
+            return None
+        identifier = found[0][0]
     return identifier, {"holds": holds, "checked_at": checked_at, "valid_until": valid_until}
 
 
-def _unused_resets(state_dir, config, active, now):
+def _unused_resets(paths, state_dir, config, active, now):
     """{account id: {holds, checked_at, valid_until}} for every account whose
     note is still current. Claude's one note is kept per account here, so an
     account parked since is still known. Claude drops its note when a reset is
@@ -2032,7 +2131,7 @@ def _unused_resets(state_dir, config, active, now):
     if not isinstance(kept, dict):
         kept = {}
     known = dict(kept)
-    noted = _noted_unused_reset(config)
+    noted = _noted_unused_reset(paths, config, active)
     if noted is not None:
         known[noted[0]] = noted[1]
     elif config is not None and "unusedLimitResetStatusCache" not in config:
@@ -2156,6 +2255,13 @@ def status(runtime=None, as_json=False, wait=True):
                 line += "  (still running on %s until Claude restarts)" % _name_of(everyone, running)
             print(line)
 
+    pool = _pool_report(state_dir, accounts.load(paths, []), datetime.now(timezone.utc))
+    if pool:
+        print("\ncredit pool (an estimate): %s left of %s, %s usable here" % (
+            _usd(pool["total_remaining_usd"]), _usd(pool["total_grant_usd"]), _usd(pool["usable_here_usd"])))
+        for row in pool["organizations"]:
+            print("  %s" % _describe_organization(row))
+
     last = _last_decision(state_dir)
     if last:
         print("\nlast reported: %s" % last)
@@ -2241,16 +2347,16 @@ def enrol(runtime=None):
 
 def _enrol_from(runtime, source):
     paths, store, state_dir, _ = runtime
-    name = input("account name: ").strip()
-    if not name:
-        print("A name is required")
-        return 1
+    # Empty takes the default: the e-mail, with the organization for a further one.
+    name = input("account name (Enter for its e-mail): ").strip() or None
     known = _enrolled_ids(paths)
     try:
         identifier = _enrol_between_rotations(runtime, name, source)
     except RuntimeError as error:
         print("Could not enrol: %s" % error)
         return 1
+    if name is None:
+        name = _name_of(accounts.load(paths, []), identifier)
     print("\nEnrolled %s as %s" % (name, identifier))
     if _unblock(state_dir, identifier, datetime.now(timezone.utc)):
         print("It had failed before, and is back in rotation")
@@ -2318,16 +2424,24 @@ def _enrol_between_rotations(runtime, name, source):
 
 
 
-ENROL_USAGE = "usage: grazr.py enrol (--from DIR | --stdin) --name NAME [--expect-email EMAIL] [--json]"
-_ENROL_VALUE_FLAGS = {"--from": "from_dir", "--name": "name", "--expect-email": "expect_email"}
+ENROL_USAGE = ("usage: grazr.py enrol (--from DIR | --stdin) --name NAME [--expect-email EMAIL] "
+               "[--expect-organization UUID] [--json]")
+_ENROL_VALUE_FLAGS = {
+    "--from": "from_dir", "--name": "name", "--expect-email": "expect_email",
+    "--expect-organization": "expect_organization",
+}
 _ENROL_SWITCHES = {"--stdin": "stdin", "--json": "as_json"}
 
 
 def _enrol_flags(arguments):
     """The flags of a non-interactive `enrol`. None unless they make one whole
     request: each flag once, a non-empty name, and exactly one login source.
-    An empty --expect-email is refused here, since it would check nothing."""
-    options = {"from_dir": None, "name": None, "expect_email": None, "stdin": False, "as_json": False}
+    An empty --expect-email or --expect-organization is refused here, since it
+    would check nothing."""
+    options = {
+        "from_dir": None, "name": None, "expect_email": None, "expect_organization": None,
+        "stdin": False, "as_json": False,
+    }
     seen = set()
     index = 0
     while index < len(arguments):
@@ -2371,7 +2485,8 @@ def _read_import(text):
     return identity, blob
 
 
-def enrol_noninteractive(from_dir=None, stdin=False, name=None, expect_email=None, as_json=False, runtime=None):
+def enrol_noninteractive(from_dir=None, stdin=False, name=None, expect_email=None, expect_organization=None,
+                         as_json=False, runtime=None):
     """`enrol` with its answers as flags, so the Orca plugin can enrol a login
     it signed in without a terminal. Same enrolment as the menu, without the
     prompts; the install side of _enrol_from is not repeated here."""
@@ -2398,17 +2513,23 @@ def enrol_noninteractive(from_dir=None, stdin=False, name=None, expect_email=Non
             with _rotation_lock(state_dir) as acquired:
                 if not acquired:
                     raise RuntimeError("Busy rotating, try again in a moment")
-                identifier = claude.enrol_identity(paths, store, name, identity, blob, expect_email)
+                identifier = claude.enrol_identity(
+                    paths, store, name, identity, blob, expect_email, expect_organization
+                )
         else:
             # An isolated login is one no swap touches, so no rotation lock is needed.
-            identifier = claude.enrol(paths, store, name, from_dir, expect_email)
+            identifier = claude.enrol(paths, store, name, from_dir, expect_email, expect_organization)
     except (RuntimeError, ValueError, OSError) as error:
         return refuse(str(error))
     # The enrol has happened by now, so nothing after it may turn it into a traceback.
     try:
-        email = accounts.read(paths, identifier).get("email")
+        stored = accounts.read(paths, identifier)
+        email = stored.get("email")
+        organization = stored.get("organization")
+        organization_uuid = accounts.login_of(stored)[1]
+        name = name or stored.get("name")
     except (OSError, ValueError, AttributeError):
-        email = None
+        email = organization = organization_uuid = None
     try:
         unblocked = _unblock(state_dir, identifier, datetime.now(timezone.utc))
     except Exception:
@@ -2420,6 +2541,7 @@ def enrol_noninteractive(from_dir=None, stdin=False, name=None, expect_email=Non
     if as_json:
         print(json.dumps({
             "ok": True, "id": identifier, "name": name, "email": email, "unblocked": unblocked, "ordered": ordered,
+            "organization_uuid": organization_uuid, "organization": organization,
         }))
     else:
         print("Enrolled %s as %s" % (name, identifier))
@@ -2460,6 +2582,675 @@ def login_discard(from_dir=None, runtime=None):
         return 0
     print("grazr: could not remove the throwaway login from the keychain", file=sys.stderr)
     return 1
+
+
+# The API credit pool: one API key per organization a subscription's monthly
+# API credits go to. See orgs.py; `run`, which spends them, is in orgrun.py.
+
+API_KEY_PREFIX = "sk-ant-api"
+ADMIN_KEY_PREFIX = "sk-ant-admin"
+ORG_USAGE = (
+    "usage: grazr.py org add | org add --stdin --label LABEL [--account NAME] [--grant USD] "
+    "[--renews-day N] [--attest-no-paid-credits] [--json] | org list [--json] | "
+    "org set LABEL grant|renews-day|reserve|remaining|account|empty|enabled|label VALUE | "
+    "org remove LABEL|--all | org export [LABEL...|--all] | "
+    "org import --stdin [--store keychain|file] [--json] | org merge --stdin [--json]"
+)
+_ORG_ADD_VALUE_FLAGS = {"--label": "label", "--account": "account", "--grant": "grant", "--renews-day": "day"}
+_ORG_ADD_SWITCHES = {"--stdin": "stdin", "--json": "as_json", "--attest-no-paid-credits": "attested"}
+ATTESTATION = "This organization has no purchased credits, and auto-reload is off"
+UNATTESTED_WARNING = (
+    "Warning: unless the Console shows no purchased credits and auto-reload off for this organization, "
+    "a run on its key can spend money of yours once the monthly grant is gone. Buy no credits, keep "
+    "auto-reload off, then run `org add` again or check it in the Console"
+)
+
+
+def org(arguments, runtime=None, **seams):
+    """`org VERB ...`: add, list, set and remove the pool's organizations."""
+    verb, rest = (arguments[0], list(arguments[1:])) if arguments else ("", [])
+    if verb == "add" and not rest:
+        return org_add(runtime, **seams)
+    if verb == "add":
+        options = _org_add_flags(rest)
+        if options is not None:
+            return org_add_stdin(runtime=runtime, **dict(options, **seams))
+    elif verb == "list" and rest in ([], ["--json"]):
+        return org_list(runtime, as_json=bool(rest))
+    elif verb == "set" and len(rest) == 3:
+        return org_set(runtime, *rest)
+    elif verb == "remove" and len(rest) == 1:
+        return org_remove(runtime, rest[0])
+    elif verb == "export" and _export_targets(rest) is not False:
+        return org_export(runtime, _export_targets(rest))
+    elif verb == "import" and _org_import_flags(rest) is not None:
+        return org_import(runtime, **_org_import_flags(rest))
+    elif verb == "merge" and "--stdin" in rest and len(set(rest)) == len(rest) and set(rest) <= {"--stdin", "--json"}:
+        return org_merge(runtime, as_json="--json" in rest)
+    print(ORG_USAGE, file=sys.stderr)
+    return 2
+
+
+def _org_add_flags(arguments):
+    """The flags of `org add --stdin`, or None unless they make one whole
+    request: each flag once, --stdin and a label among them."""
+    options = {"label": None, "account": None, "grant": None, "day": None, "stdin": False, "as_json": False,
+               "attested": False}
+    seen = set()
+    index = 0
+    while index < len(arguments):
+        flag = arguments[index]
+        if flag in seen:
+            return None
+        if flag in _ORG_ADD_SWITCHES:
+            options[_ORG_ADD_SWITCHES[flag]] = True
+        elif flag in _ORG_ADD_VALUE_FLAGS and index + 1 < len(arguments) and arguments[index + 1].strip():
+            options[_ORG_ADD_VALUE_FLAGS[flag]] = arguments[index + 1].strip()
+            index += 1
+        else:
+            return None
+        seen.add(flag)
+        index += 1
+    if not options["stdin"] or not options["label"]:
+        return None
+    del options["stdin"]
+    return options
+
+
+def _api_key(value):
+    """The key as it will be stored. A refusal never repeats what was given."""
+    key = (value or "").strip()
+    if not key:
+        raise ValueError("No API key was given, nothing stored")
+    if key.startswith(TOKEN_PREFIX):
+        raise ValueError("That is a Claude login token, not an API key. Make an API key in the Console, "
+                         "in the organization the credits go to")
+    if key.startswith(ADMIN_KEY_PREFIX):
+        raise ValueError("That is an Admin API key, which can manage the whole organization. "
+                         "Make a plain API key instead")
+    if not key.startswith(API_KEY_PREFIX) or any(character.isspace() for character in key):
+        raise ValueError("That is not an Anthropic API key (they start with %s), nothing stored" % API_KEY_PREFIX)
+    return key
+
+
+def verify_org_key(key):
+    """Seam for checking a key against the API before it is stored. Phase 1
+    checks nothing and returns None; a check would return
+    {"organization_id": ...} from the reply, or raise ValueError to refuse."""
+    return None
+
+
+def _store_kind(store):
+    return getattr(store, "KIND", None) or type(store).__name__
+
+
+def _account_for(enrolled, choice):
+    """The enrolled account a person named, by name, id or listed number."""
+    if choice.isdigit() and 1 <= int(choice) <= len(enrolled):
+        return enrolled[int(choice) - 1]
+    found = _account_named(enrolled, choice)
+    if found is None:
+        raise ValueError("No enrolled account is named %s" % choice)
+    return found
+
+
+def _plan_grant(paths, account):
+    """The grant the linked account's plan names, or None."""
+    if account is None:
+        return None
+    try:
+        return orgs.default_grant(accounts.plan_of(accounts.read(paths, account.id).get("oauthAccount")))
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _add_organization(runtime, label, key, grant, day, account, attested, now, verify=None):
+    """Store the key, then index it, under the pool's lock. A key whose index
+    could not be written is taken back out of the store."""
+    _, store, state_dir, _ = runtime
+    label = orgs.check_label(label)
+    key = _api_key(key)
+    grant = orgs.amount(grant)
+    day = orgs.renews_day(day)
+    checked = (verify or verify_org_key)(key)
+    organization_id = checked.get("organization_id") if isinstance(checked, dict) else None
+    fingerprint = orgs.fingerprint(key)
+    written = None
+    try:
+        with orgs.changing(state_dir, now) as data:
+            if orgs.named(data, label):
+                raise ValueError("An organization is already labelled %s" % label)
+            twin = orgs.with_fingerprint(data, fingerprint)
+            if twin:
+                raise ValueError("That key is already added as %s" % twin["label"])
+            linked = orgs.linked_to(data, account.id if account else None)
+            if linked:
+                raise ValueError("%s is already linked to %s, and a plan's credits go to one organization"
+                                 % (account.name, linked["label"]))
+            record = orgs.new_record(label, grant, day, now, account.id if account else None, organization_id)
+            store.write_org_key(record["id"], key)
+            written = record["id"]
+            stamp = orgs.iso(now)
+            record["key"] = {"store": _store_kind(store), "fingerprint": fingerprint, "stored_at": stamp,
+                             "host_id": data["host_id"]}
+            record["auto_reload_attested_at"] = stamp if attested else None
+            data["organizations"][record["id"]] = record
+    except BaseException:
+        if written:
+            try:
+                store.discard_org_key(written)
+            except Exception:  # noqa: BLE001 -- the first failure is the one to report
+                pass
+        raise
+    return record
+
+
+def _pool_row(runtime, identifier, now):
+    paths, _, state_dir, _ = runtime
+    pool = _pool_report(state_dir, accounts.load(paths, []), now) or {"organizations": []}
+    return next((row for row in pool["organizations"] if row["id"] == identifier), None)
+
+
+def org_add(runtime=None, ask=None, ask_secret=None, confirm=None, verify=None, now=None):
+    """Add an organization from a terminal. The key is read hidden."""
+    runtime = runtime or _runtime()
+    paths = runtime.paths
+    ask = ask or input
+    now = now or datetime.now(timezone.utc)
+    print("Add an organization to the API credit pool. Its monthly API credits are spent by headless "
+          "runs on its API key only; your interactive sessions stay on the subscription.\n")
+    label = orgs.check_label(ask("label (letters, digits, - and _): ").strip())
+    enrolled = accounts.load(paths, [])
+    account = None
+    if enrolled:
+        print("\nenrolled accounts:")
+        for number, entry in enumerate(enrolled, start=1):
+            print("  %d) %s" % (number, entry.name))
+        choice = ask("the subscription whose credits go to this organization (number or name, Enter for none): ")
+        account = _account_for(enrolled, choice.strip()) if choice.strip() else None
+    default = _plan_grant(paths, account)
+    grant = ask("monthly API credits in USD%s: " % (" [%s]" % default if default is not None else "")).strip()
+    grant = orgs.amount(grant or (default if default is not None else ""))
+    today = now.astimezone(timezone.utc).day
+    day = orgs.renews_day(ask("day of the month they renew, 1 to 31 [%d]: " % today).strip() or today)
+    key = _api_key((ask_secret or getpass.getpass)("API key of that organization (it stays hidden): "))
+    print("%s? (y/n) " % ATTESTATION, end="", flush=True)
+    attested = (confirm or read_key)() == "y"
+    print()
+    record = _add_organization(runtime, label, key, grant, day, account, attested, now, verify)
+    print("Added %s: %s a month, renewing on day %d, key %s in the %s"
+          % (label, _usd(record["grant_usd"]), day, record["key"]["fingerprint"], record["key"]["store"]))
+    if not attested:
+        print(UNATTESTED_WARNING)
+    return 0
+
+
+def org_add_stdin(runtime=None, label=None, account=None, grant=None, day=None, as_json=False,
+                  stdin=None, verify=None, now=None, attested=False):
+    """`org add --stdin`: the key comes on a pipe, for a client with no terminal.
+    The attestation is not asked here: a client that asked it itself passes
+    --attest-no-paid-credits, and without that it is left unrecorded and said so."""
+
+    def refuse(message):
+        if as_json:
+            print(json.dumps({"ok": False, "error": message}))
+        else:
+            print("grazr: %s" % message)
+        return 1
+
+    stdin = stdin or sys.stdin
+    if stdin.isatty():
+        return refuse("--stdin reads the key from a pipe; to type it hidden, run org add with no flags")
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    try:
+        linked = _account_for(accounts.load(runtime.paths, []), account) if account else None
+        if grant is None:
+            grant = _plan_grant(runtime.paths, linked)
+            if grant is None:
+                raise ValueError("The linked plan names no grant, so give --grant USD")
+        record = _add_organization(
+            runtime, label, stdin.read(), grant, day or now.astimezone(timezone.utc).day, linked, attested, now,
+            verify,
+        )
+    except (RuntimeError, ValueError, OSError) as error:
+        return refuse(str(error))
+    warning = None if attested else UNATTESTED_WARNING
+    if as_json:
+        print(json.dumps({"ok": True, "organization": _pool_row(runtime, record["id"], now), "warning": warning}))
+    else:
+        print("Added %s, key %s" % (record["label"], record["key"]["fingerprint"]))
+        if warning:
+            print(warning)
+    return 0
+
+
+def org_list(runtime=None, as_json=False, now=None):
+    runtime = runtime or _runtime()
+    pool = _pool_report(runtime.state_dir, accounts.load(runtime.paths, []), now or datetime.now(timezone.utc))
+    if as_json:
+        print(json.dumps(pool, indent=2, sort_keys=True))
+        return 0
+    if not pool:
+        print("The credit pool has no organizations. Add one with: grazr.py org add")
+        return 0
+    print("credit pool (an estimate): %s left of %s, %s usable here" % (
+        _usd(pool["total_remaining_usd"]), _usd(pool["total_grant_usd"]), _usd(pool["usable_here_usd"])))
+    for row in pool["organizations"]:
+        print("  %s" % _describe_organization(row))
+    return 0
+
+
+def _usd(value):
+    return "$%.2f" % value
+
+
+def _describe_organization(row):
+    line = "%-16s %-9s %s left of %s, renews %s" % (
+        row["label"], row["state"], _usd(row["remaining_usd"]), _usd(row["grant_usd"]), row["renews_at"])
+    if row["key"]["present"]:
+        line += ", key %s" % row["key"]["fingerprint"]
+    if row["account_name"]:
+        line += ", credits of %s" % row["account_name"]
+    if row["empty_until"]:
+        line += ", empty until %s" % row["empty_until"]
+    if row["unknown_runs"]:
+        line += ", %d run%s of unknown cost" % (row["unknown_runs"], "" if row["unknown_runs"] == 1 else "s")
+    return line
+
+
+_ON, _OFF = ("1", "on", "yes", "true"), ("0", "off", "no", "false")
+# What `org import` carries over when the exporting host set it last.
+SETTINGS = ("grant", "renews-day", "reserve", "account", "enabled")
+
+
+def org_set(runtime=None, label=None, field=None, value=None, now=None):
+    """Change one field of one organization."""
+    runtime = runtime or _runtime()
+    paths, _, state_dir, _ = runtime
+    now = now or datetime.now(timezone.utc)
+    enrolled = accounts.load(paths, [])
+    with orgs.changing(state_dir, now) as data:
+        record = orgs.named(data, label)
+        if record is None:
+            raise ValueError("No organization is labelled %s" % label)
+        if field == "grant":
+            orgs.set_grant(record, value, now)
+        elif field == "renews-day":
+            record["renews_day"] = orgs.renews_day(value)
+        elif field == "reserve":
+            record["reserve_usd"] = orgs.stored(orgs.amount(value))
+        elif field == "remaining":
+            orgs.set_remaining(record, value, now)
+        elif field == "account":
+            linked = None if value.lower() in ("", "none", "-") else _account_for(enrolled, value)
+            other = orgs.linked_to(data, linked.id if linked else None)
+            if other and other is not record:
+                raise ValueError("%s is already linked to %s" % (linked.name, other["label"]))
+            record["account_id"] = linked.id if linked else None
+        elif field == "empty" and value.lower() in _ON + _OFF:
+            if value.lower() in _ON:
+                orgs.mark_empty(record, now, "marked by hand")
+            else:
+                orgs.clear_empty(record, now)
+        elif field == "enabled" and value.lower() in _ON + _OFF:
+            record["enabled"] = value.lower() in _ON
+        elif field == "label":
+            orgs.check_label(value)
+            if value != label and orgs.named(data, value):
+                raise ValueError("An organization is already labelled %s" % value)
+            record["label"] = value
+        else:
+            raise ValueError("org set takes grant, renews-day, reserve, remaining, account, empty on|off, "
+                             "enabled on|off or label")
+        record["updated_at"] = orgs.iso(now)
+        if field in SETTINGS:
+            record["settings_updated_at"] = orgs.iso(now)
+        identifier = record["id"]
+    row = _pool_row(runtime, identifier, now)
+    print(_describe_organization(row) if row else "%s set" % field)
+    return 0
+
+
+def org_remove(runtime=None, target=None, now=None):
+    """Forget an organization, its key first. A key the store would not let
+    go of keeps its organization, so the removal can be tried again."""
+    runtime = runtime or _runtime()
+    state_dir = runtime.state_dir
+    now = now or datetime.now(timezone.utc)
+    removed, failed = [], []
+    with orgs.changing(state_dir, now) as data:
+        if target == "--all":
+            chosen = orgs.organizations(data)
+        else:
+            found = orgs.named(data, target)
+            if found is None:
+                raise ValueError("No organization is labelled %s" % target)
+            chosen = [found]
+        for record in chosen:
+            try:
+                _key_store(runtime, record).discard_org_key(record["id"])
+            except (RuntimeError, OSError) as error:
+                failed.append("%s: %s" % (record["label"], error))
+                continue
+            del data["organizations"][record["id"]]
+            removed.append(record["label"])
+    if removed:
+        print("Removed %s, and %s key" % (", ".join(removed), "its" if len(removed) == 1 else "their"))
+    elif not failed:
+        print("The credit pool has no organizations")
+    for line in failed:
+        print("grazr: could not remove %s" % line)
+    return 1 if failed else 0
+
+
+def _key_store(runtime, record):
+    """The store this record's key was written to."""
+    key = record.get("key") if isinstance(record.get("key"), dict) else {}
+    return stores.org_key_store(runtime.store, runtime.state_dir, key.get("store"))
+
+
+# Moving organizations between hosts, and merging what each spent. See orgsync.py.
+
+EXPORT_TO_TERMINAL = ("org export writes the organizations' keys to stdout, which is a terminal here. Pipe it "
+                      "into the other host instead: grazr org export LABEL | ssh HOST grazr org import --stdin")
+KEYCHAIN_REFUSED = (
+    "The keychain would not store the key of %s (%s). Over ssh the login keychain is usually locked: unlock it "
+    "there with `security unlock-keychain`, or import with --store file to keep the keys in owner-only files "
+    "under the state directory"
+)
+
+
+def _export_targets(arguments):
+    """None for every organization, a list of labels, or False for neither."""
+    if arguments in ([], ["--all"]):
+        return None
+    if any(argument.startswith("-") for argument in arguments):
+        return False
+    return list(arguments)
+
+
+def _org_import_flags(arguments):
+    """`--stdin [--store keychain|file] [--json]`, each once, or None."""
+    options = {"store": None, "as_json": False}
+    seen, index, stdin = set(), 0, False
+    while index < len(arguments):
+        flag = arguments[index]
+        if flag in seen:
+            return None
+        if flag == "--stdin":
+            stdin = True
+        elif flag == "--json":
+            options["as_json"] = True
+        elif flag == "--store" and index + 1 < len(arguments) and arguments[index + 1] in ("keychain", "file"):
+            options["store"] = arguments[index + 1]
+            index += 1
+        else:
+            return None
+        seen.add(flag)
+        index += 1
+    return options if stdin else None
+
+
+def _account_link(paths, account_id):
+    """The linked account as another host finds it: its login and
+    organization uuids, as `status --json` reports them. Never the e-mail."""
+    if not account_id:
+        return None
+    login, organization = _login_of(paths, account_id)
+    return {"login": login.lower(), "organization_uuid": organization}
+
+
+def _account_from(paths, link):
+    """The enrolled account an exported link names, or None. Without an
+    organization uuid, only a login enrolled once here is that account."""
+    candidates = []
+    for entry in accounts.load(paths, []):
+        login, organization = _login_of(paths, entry.id)
+        if login.lower() == link["login"]:
+            candidates.append((entry, organization))
+    if link["organization_uuid"]:
+        exact = [entry for entry, organization in candidates if organization == link["organization_uuid"]]
+        if exact:
+            return exact[0]
+        candidates = [(entry, organization) for entry, organization in candidates if organization is None]
+    return candidates[0][0] if len(candidates) == 1 else None
+
+
+def org_export(runtime=None, targets=None, stdout=None, err=None, now=None):
+    """`org export [LABEL...|--all]`: the organizations and their keys as one
+    JSON document on stdout, for `org import --stdin` on another host. That
+    document is the only place a key goes; every other word is on stderr. An
+    organization whose key is not on this host is left out, and said so."""
+    stdout = stdout or sys.stdout
+    err = err or sys.stderr
+
+    def say(message):
+        print("grazr: %s" % message, file=err)
+
+    if stdout.isatty():
+        say(EXPORT_TO_TERMINAL)
+        return 1
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    data = orgs.load(runtime.state_dir)
+    if targets is None:
+        chosen = orgs.organizations(data)
+    else:
+        chosen = []
+        for label in targets:
+            record = orgs.named(data, label)
+            if record is None:
+                say("No organization is labelled %s, nothing exported" % label)
+                return 1
+            if record not in chosen:
+                chosen.append(record)
+    entries = []
+    for record in chosen:
+        label = record["label"]
+        if not orgs.key_here(data, record):
+            say("%s has no key on this host, so it was not exported" % label)
+            continue
+        store = _key_store(runtime, record)
+        try:
+            key = store.read_org_key(record["id"])
+        except (RuntimeError, OSError) as error:
+            say("could not read the key of %s, so it was not exported: %s" % (label, error))
+            continue
+        try:
+            key = _api_key(key)
+        except ValueError:
+            say("the %s holds no API key for %s, so it was not exported" % (_store_kind(store), label))
+            continue
+        entries.append(orgsync.export_entry(
+            data, record, key, _account_link(runtime.paths, record.get("account_id")), now))
+    if not entries:
+        say("No organization with its key on this host to export" if not chosen else "Nothing was exported")
+        return 1
+    stdout.write(json.dumps(orgsync.export_document(entries, data["host_id"], now), sort_keys=True) + "\n")
+    stdout.flush()
+    return 0
+
+
+def _import_store(runtime, choice):
+    """The store `--store` names: the host's own without it, the owner-only
+    files for `file`, and `keychain` only on a host whose store is one."""
+    if choice == "file":
+        return stores.org_key_store(runtime.store, runtime.state_dir, stores.FileStore.KIND)
+    if choice == "keychain" and _store_kind(runtime.store) != stores.KeychainStore.KIND:
+        raise ValueError("This host keeps no keychain; import with --store file")
+    return runtime.store
+
+
+def org_import(runtime=None, store=None, as_json=False, stdin=None, now=None):
+    """`org import --stdin [--store keychain|file] [--json]`: the document
+    `org export` printed, read from a pipe. Each organization is created, or
+    updated when this host has it already; nothing is stored unless every
+    organization in the document checks out. The reply names each one and
+    what became of it, never a key."""
+
+    def refuse(message):
+        if as_json:
+            print(json.dumps({"ok": False, "error": message}))
+        else:
+            print("grazr: %s" % message)
+        return 1
+
+    stdin = stdin or sys.stdin
+    if stdin.isatty():
+        return refuse("--stdin reads the organizations from a pipe: grazr org export | ssh HOST grazr org import "
+                      "--stdin")
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    written, moved = [], []
+    try:
+        entries = orgsync.check_export(stdin.read(), _api_key)
+        target = _import_store(runtime, store)
+        kind = _store_kind(target)
+
+        def put_key(record, key):
+            old = record.get("key") if isinstance(record.get("key"), dict) else {}
+            here = old.get("host_id") == data["host_id"]
+            same = here and _store_kind(_key_store(runtime, record)) == kind
+            previous = None
+            if same:
+                try:
+                    previous = target.read_org_key(record["id"])
+                except (RuntimeError, OSError):
+                    previous = None
+            try:
+                target.write_org_key(record["id"], key)
+            except RuntimeError as error:
+                if kind == stores.KeychainStore.KIND:
+                    raise RuntimeError(KEYCHAIN_REFUSED % (record["label"], error))
+                raise
+            written.append((record["id"], previous))
+            if here and not same:
+                moved.append((record["id"], old.get("store")))
+            return {"store": kind, "fingerprint": orgs.fingerprint(key), "stored_at": orgs.iso(now),
+                    "host_id": data["host_id"]}
+
+        with orgs.changing(runtime.state_dir, now) as data:
+            replies = orgsync.import_organizations(
+                data, entries, now, put_key, lambda link: _account_from(runtime.paths, link))
+    except BaseException as error:
+        for identifier, previous in written:
+            try:
+                if previous:
+                    target.write_org_key(identifier, previous)
+                else:
+                    target.discard_org_key(identifier)
+            except Exception:  # noqa: BLE001 -- the first failure is the one to report
+                pass
+        if isinstance(error, (RuntimeError, ValueError, OSError)):
+            return refuse(str(error))
+        raise
+    for identifier, old_kind in moved:
+        try:
+            stores.org_key_store(runtime.store, runtime.state_dir, old_kind).discard_org_key(identifier)
+        except Exception:  # noqa: BLE001 -- the key is stored where the index says; the old copy is a leftover
+            pass
+    if as_json:
+        print(json.dumps({"ok": True, "organizations": replies}))
+        return 0
+    for reply in replies:
+        print("%s %s" % (reply["result"], reply["label"]))
+        for note in reply["notes"]:
+            print("  %s" % note)
+    if not replies:
+        print("The document held no organizations")
+    return 0
+
+
+def org_merge(runtime=None, as_json=False, stdin=None, now=None):
+    """`org merge --stdin [--json]`: fold every host's spend and corrections
+    into this host's records (see orgsync.py). The document holds no secret,
+    and one that holds anything shaped like a key is refused whole."""
+
+    def refuse(message):
+        if as_json:
+            print(json.dumps({"ok": False, "error": message}))
+        else:
+            print("grazr: %s" % message)
+        return 1
+
+    stdin = stdin or sys.stdin
+    if stdin.isatty():
+        return refuse("--stdin reads the merge document from a pipe")
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    try:
+        entries = orgsync.check_merge(stdin.read())
+        with orgs.changing(runtime.state_dir, now) as data:
+            changed, unmatched = orgsync.merge_organizations(data, entries, now)
+    except (RuntimeError, ValueError, OSError) as error:
+        return refuse(str(error))
+    if as_json:
+        print(json.dumps({"ok": True, "changed": changed, "unmatched": unmatched}))
+        return 0
+    print("Merged into %s" % ", ".join(changed) if changed else "Nothing to merge: every figure here is current")
+    if unmatched:
+        print("%d organization%s in the document %s not on this host, and %s left alone" % (
+            len(unmatched), "" if len(unmatched) == 1 else "s", "is" if len(unmatched) == 1 else "are",
+            "was" if len(unmatched) == 1 else "were"))
+    return 0
+
+
+def run(arguments, runtime=None, **seams):
+    """`run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-hooks]
+    [--] COMMAND...`: the command on one organization's API key. See
+    orgrun.py. Its stdout is the command's, so every word of grazr's goes to
+    stderr."""
+    try:
+        runtime = runtime or _runtime()
+    except (RuntimeError, ValueError, OSError) as error:
+        print("grazr: %s" % error, file=sys.stderr)
+        return 1
+    return orgrun.run(runtime, arguments, **seams)
+
+
+# The `grazr` command: a shim on PATH that runs this engine with this host's
+# directories, as the hooks do, so `grazr run ...` works from any shell.
+
+CLI_NAME = "grazr"
+CLI_MARKER = "# grazr-cli-shim: written by `grazr cli-install`, removed by `grazr uninstall`"
+
+
+def _cli_default_dir():
+    return os.path.join(os.path.expanduser("~"), ".local", "bin")
+
+
+def _cli_path(directory=None):
+    return os.path.join(directory or _cli_default_dir(), CLI_NAME)
+
+
+def _cli_ours(path):
+    """Whether grazr wrote the file at `path`. A symlink never counts."""
+    if os.path.islink(path):
+        return False
+    try:
+        with open(path) as handle:
+            return CLI_MARKER in handle.read(4096).splitlines()[:3]
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def cli_install(runtime=None, directory=None):
+    """Write the `grazr` command, or bring one grazr wrote up to date. A file
+    grazr did not write is never replaced."""
+    _, _, state_dir, _ = runtime or _runtime()
+    path = _cli_path(directory)
+    if os.path.lexists(path) and not _cli_ours(path):
+        print("grazr: %s is not grazr's, so it stays. Remove it first, or install elsewhere with --dir DIR" % path)
+        return 1
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    atomic.write(path, '#!/bin/sh\n%s\nexec env %s "$@"\n' % (CLI_MARKER, _engine_command(state_dir)))
+    os.chmod(path, 0o755)
+    print("Installed the grazr command at %s" % path)
+    folders = [os.path.abspath(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
+    if os.path.abspath(os.path.dirname(path)) not in folders:
+        print("%s is not on PATH, so add it there to type grazr by name" % os.path.dirname(path))
+    return 0
 
 
 # Pinning an agent to an account. See pins.py.
@@ -2533,7 +3324,14 @@ def token(runtime=None, target=None, verify=None, ask=None):
         print("That is not a Claude token (they start with %s), nothing stored" % TOKEN_PREFIX)
         return 1
     owner = (verify or claude.token_account)(pasted)
-    if owner is not None and owner.get("uuid") != account.id:
+    # The id is opaque and names an organization too, so the token's login is
+    # compared with the record's own, and its organization when both say.
+    login, organization = _login_of(paths, account.id)
+    owner_organization = (owner or {}).get("organization_uuid")
+    if owner is not None and (
+        str(owner.get("uuid") or "").lower() != login
+        or (organization and isinstance(owner_organization, str) and owner_organization.lower() != organization)
+    ):
         print("That token is for %s, not %s, so nothing was stored. Sign in as %s and try again"
               % (owner.get("email") or "another account", account.name, account.name))
         return 1

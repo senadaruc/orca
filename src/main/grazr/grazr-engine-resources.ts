@@ -10,7 +10,10 @@ export const GRAZR_ENGINE_FILES = [
   'stores.py',
   'atomic.py',
   'pins.py',
-  'shim.py'
+  'shim.py',
+  'orgs.py',
+  'orgsync.py',
+  'orgrun.py'
 ] as const
 
 export function resolveGrazrEngineRoot(options: {
