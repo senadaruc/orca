@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { translate } from '@/i18n/i18n'
+import type {
+  GrazrActionResult,
+  GrazrPoolHostActionResult,
+  GrazrPoolRemoveRequest,
+  GrazrPoolSendKeysRequest,
+  GrazrPoolSendKeysResult,
+  GrazrPoolSetRequest
+} from '../../../../shared/grazr-api-types'
+import type { GrazrHostRef } from '../../../../shared/grazr-host'
+import type { GrazrPoolView } from '../../../../shared/grazr-pool-view'
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+// Why: a host's failure names the host, since one request can touch several.
+function reportFailures(results: readonly GrazrPoolHostActionResult[]): boolean {
+  let allOk = true
+  for (const { hostLabel, result } of results) {
+    if (!result.ok) {
+      allOk = false
+      toast.error(`${hostLabel}: ${result.message}`)
+    }
+  }
+  return allOk
+}
+
+export type GrazrCreditPool = {
+  view: GrazrPoolView | null
+  loading: boolean
+  loadError: string | null
+  busy: boolean
+  refresh: () => Promise<void>
+  /** Each request in turn, stopping at the first host that refuses; true when all took. */
+  applySettings: (requests: readonly GrazrPoolSetRequest[]) => Promise<boolean>
+  removeOrganization: (request: GrazrPoolRemoveRequest) => Promise<boolean>
+  sendKeys: (request: GrazrPoolSendKeysRequest) => Promise<GrazrPoolSendKeysResult | null>
+  installCli: (host: GrazrHostRef) => Promise<void>
+}
+
+/** The credit pool across every host, read on the dialog's cadence and when the window regains focus. */
+export function useGrazrCreditPool(pollMs: number): GrazrCreditPool {
+  const [view, setView] = useState<GrazrPoolView | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      setView(await window.api.grazr.poolGet())
+      setLoadError(null)
+    } catch (error) {
+      setLoadError(messageOf(error))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+    const timer = setInterval(() => void refresh(), pollMs)
+    const onFocus = (): void => void refresh()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [refresh, pollMs])
+
+  // Why: busy is set at once so a double click cannot double-submit.
+  const guarded = useCallback(
+    async <T>(action: () => Promise<T>, fallback: T): Promise<T> => {
+      if (busyRef.current) {
+        return fallback
+      }
+      busyRef.current = true
+      setBusy(true)
+      try {
+        return await action()
+      } catch (error) {
+        toast.error(messageOf(error))
+        return fallback
+      } finally {
+        busyRef.current = false
+        setBusy(false)
+        await refresh()
+      }
+    },
+    [refresh]
+  )
+
+  const applySettings = useCallback(
+    (requests: readonly GrazrPoolSetRequest[]) =>
+      guarded(async () => {
+        for (const request of requests) {
+          if (!reportFailures(await window.api.grazr.poolSet(request))) {
+            return false
+          }
+        }
+        return true
+      }, false),
+    [guarded]
+  )
+
+  const removeOrganization = useCallback(
+    (request: GrazrPoolRemoveRequest) =>
+      guarded(async () => reportFailures(await window.api.grazr.poolRemove(request)), false),
+    [guarded]
+  )
+
+  const sendKeys = useCallback(
+    (request: GrazrPoolSendKeysRequest) =>
+      guarded<GrazrPoolSendKeysResult | null>(() => window.api.grazr.poolSendKeys(request), null),
+    [guarded]
+  )
+
+  const installCli = useCallback(
+    (host: GrazrHostRef) =>
+      guarded(async () => {
+        const result: GrazrActionResult = await window.api.grazr.poolCliInstall(host)
+        if (result.ok) {
+          toast.success(
+            translate('grazr.dialog.credits.cliInstalled', 'The grazr command is installed.')
+          )
+        } else {
+          toast.error(result.message)
+        }
+      }, undefined),
+    [guarded]
+  )
+
+  return {
+    view,
+    loading,
+    loadError,
+    busy,
+    refresh,
+    applySettings,
+    removeOrganization,
+    sendKeys,
+    installCli
+  }
+}

@@ -31,7 +31,9 @@ import { grazrHostChip } from '../../../../shared/grazr-host-chip'
 import { GrazrHostRefSchema, grazrHostKey, type GrazrHostRef } from '../../../../shared/grazr-host'
 import { GrazrAccountRows } from './GrazrAccountRows'
 import { GrazrClockRing } from './GrazrClockRing'
+import { GrazrCreditPoolSection } from './GrazrCreditPoolSection'
 import { grazrChipCopy } from './grazr-chip-copy'
+import { GRAZR_DIALOG_POLL_MS } from './grazr-dialog-poll'
 import { openGrazrEnrolTerminal } from './grazr-enrol-terminal'
 import type { GrazrLimitResetKind } from './grazr-limit-reset-command'
 import { openGrazrLimitResetTerminal } from './grazr-limit-reset-terminal'
@@ -39,8 +41,6 @@ import { GrazrOutcomeBody } from './GrazrOutcomeBody'
 import { GrazrRotationControls } from './GrazrRotationControls'
 import { GrazrSyncSection } from './GrazrSyncSection'
 import { useGrazrHostStatus } from './use-grazr-host-status'
-
-const POLL_MS = 60_000
 
 type Target = { host: GrazrHostRef; label: string; worktreeId: string | null }
 
@@ -115,7 +115,7 @@ function GrazrAccountsBody({
   onClose: () => void
 }): React.JSX.Element {
   const { status, loading, busy, spinning, run, refresh, asOf } = useGrazrHostStatus(host, {
-    pollMs: POLL_MS,
+    pollMs: GRAZR_DIALOG_POLL_MS,
     label
   })
   const [windowView, setWindowView] = useState<GrazrWindowView>('session')
@@ -329,6 +329,7 @@ function GrazrAccountsBody({
                 void run(() => window.api.grazr.setEnabled(host, checked))
               }
             />
+            <GrazrCreditPoolSection host={host} worktreeId={worktreeId} onClose={onClose} />
             <GrazrSyncSection
               host={host}
               onReauthenticate={terminalAvailable ? () => void startLogin() : null}
