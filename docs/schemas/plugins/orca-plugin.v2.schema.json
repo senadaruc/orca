@@ -335,6 +335,16 @@
             "$ref": "#/$defs/StatusBarItemContribution"
           }
         },
+        "menus": {
+          "default": [],
+          "description": "Items in Orca’s menus, such as the terminal’s right-click menu; choosing one runs its `command`. At most 16.",
+          "x-orca-since": "1.4.254",
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuItemContribution"
+          }
+        },
         "agentHarnesses": {
           "description": "Reserved for coding-agent harness definitions; must be empty until their format is defined.",
           "x-orca-since": "1.4.245",
@@ -1475,6 +1485,62 @@
       ],
       "additionalProperties": false,
       "description": "An item in the status bar. Requires the `declarative` profile; a `trusted-worker` can change it with `statusBar.update`."
+    },
+    "MenuItemContribution": {
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "enum": [
+            "terminal/context"
+          ],
+          "description": "Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH.",
+          "x-orca-since": "1.4.254",
+          "examples": [
+            "terminal/context"
+          ]
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$",
+          "description": "Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked as its `args`.",
+          "x-orca-since": "1.4.254",
+          "examples": [
+            "chat.share"
+          ]
+        },
+        "title": {
+          "description": "Text of the item. Defaults to the command's title.",
+          "x-orca-since": "1.4.254",
+          "examples": [
+            "Share in team chat"
+          ],
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "when": {
+          "description": "`selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability.",
+          "x-orca-since": "1.4.254",
+          "examples": [
+            "selection"
+          ],
+          "type": "string",
+          "enum": [
+            "always",
+            "selection",
+            "link"
+          ]
+        }
+      },
+      "required": [
+        "location",
+        "command"
+      ],
+      "additionalProperties": false,
+      "description": "An item in one of Orca’s menus, shown under the plugin’s name. Requires the `declarative` profile. A `terminal/context` worker command's handler gets `args` `{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }`: `workspaceId` and `paneKey` as `agent.status.changed` names them (null for the floating terminal), `terminalId` as `terminal.read` takes it. `selectionText` (cut at 16384 UTF-16 units, then `selectionTruncated`), `linkUrl` (an http or https link under the pointer, at most 2048 characters) and `cwd` (the terminal's directory on its host) come only with `terminal:read`."
     },
     "Capability": {
       "type": "object",

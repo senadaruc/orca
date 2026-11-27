@@ -35,6 +35,23 @@ declare module 'orca/worker' {
 
   /** `signal` aborts when Orca stops waiting for the command. */
   export type CommandContext = { signal: AbortSignal }
+  /** `args` of a command run from a `contributes.menus` `terminal/context` item. `selectionText`,
+   *  `linkUrl` and `cwd` arrive only with `terminal:read`. */
+  export type TerminalMenuArgs = {
+    source: 'terminal'
+    /** As `agent.status.changed` names it; null for the floating terminal. */
+    workspaceId: string | null
+    paneKey: string
+    /** As `terminal.read` takes it; absent when Orca cannot resolve it. */
+    terminalId?: string
+    /** At most 16384 UTF-16 code units; `selectionTruncated` when cut. */
+    selectionText?: string
+    selectionTruncated?: true
+    /** The http or https link under the pointer, at most 2048 characters. */
+    linkUrl?: string
+    /** The terminal's directory on its host (local, WSL or SSH). */
+    cwd?: string
+  }
   /** The open panel or editor that asked; `id` stays the same while it stays open. */
   export type PanelCaller = { id: string; surface: 'panel' | 'editor'; contributionId: string }
   /** `signal` aborts when the request times out or its panel closes. */

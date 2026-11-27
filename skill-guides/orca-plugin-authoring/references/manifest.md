@@ -48,6 +48,7 @@
 - `newFiles` (NewFileContribution[], since 1.4.245): Untitled files the user can create from the + menu and the command palette. At most 16.
 - `settings` (SettingContribution[], since 1.4.246): Settings Orca shows under the plugin in Settings; code reads them with `settings.get` (`settings:own`). At most 64.
 - `statusBarItems` (StatusBarItemContribution[], since 1.4.248): Items in the status bar; pressing one runs its `command`, and a worker changes them with `statusBar.update`. With `main`, the worker runs for as long as the plugin is enabled. At most 8.
+- `menus` (MenuItemContribution[], since 1.4.254): Items in Orca’s menus, such as the terminal’s right-click menu; choosing one runs its `command`. At most 16.
 
 Reserved (must stay empty arrays): `agentHarnesses`, `skills`, `mcpServers`, `taskSources`, `connections`, `sidebarCards`.
 
@@ -177,6 +178,15 @@ An item in the status bar. Requires the `declarative` profile; a `trusted-worker
 - `tone` ("neutral" | "accent" | "success" | "warning" | "danger", since 1.4.248): Colour of the item. Defaults to `neutral`.
 - `tooltip` (string, since 1.4.248): Shown on hover. Defaults to the plugin name.
 - `command` (string, since 1.4.248): Id of a command this plugin contributes in `contributes.commands`, run when the item is pressed.
+
+## MenuItemContribution
+
+An item in one of Orca’s menus, shown under the plugin’s name. Requires the `declarative` profile. A `terminal/context` worker command's handler gets `args` `{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }`: `workspaceId` and `paneKey` as `agent.status.changed` names them (null for the floating terminal), `terminalId` as `terminal.read` takes it. `selectionText` (cut at 16384 UTF-16 units, then `selectionTruncated`), `linkUrl` (an http or https link under the pointer, at most 2048 characters) and `cwd` (the terminal's directory on its host) come only with `terminal:read`.
+
+- `location` ("terminal/context", required, since 1.4.254): Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH.
+- `command` (string, required, since 1.4.254): Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked as its `args`.
+- `title` (string, since 1.4.254): Text of the item. Defaults to the command's title.
+- `when` ("always" | "selection" | "link", since 1.4.254): `selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability.
 
 ## Capability
 

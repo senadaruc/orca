@@ -49,6 +49,11 @@ import {
   PLUGIN_SETTING_LIMIT,
   pluginSettingContributionSchema
 } from './plugin-settings-contribution'
+import {
+  PLUGIN_MENU_ITEM_LIMIT,
+  PLUGIN_MENUS_SINCE,
+  pluginMenuItemContributionSchema
+} from './plugin-menu-contribution'
 
 /** Every `contributes` key, in manifest order. Adding a point starts here. */
 export const PLUGIN_CONTRIBUTION_POINTS = [
@@ -66,7 +71,8 @@ export const PLUGIN_CONTRIBUTION_POINTS = [
   'customEditors',
   'newFiles',
   'settings',
-  'statusBarItems'
+  'statusBarItems',
+  'menus'
 ] as const
 
 export type PluginContributionPoint = (typeof PLUGIN_CONTRIBUTION_POINTS)[number]
@@ -222,6 +228,12 @@ export const pluginContributesFields = {
     PLUGIN_STATUS_BAR_ITEM_LIMIT,
     'Items in the status bar; pressing one runs its `command`, and a worker changes them with `statusBar.update`. With `main`, the worker runs for as long as the plugin is enabled.',
     PLUGIN_STATUS_BAR_SINCE
+  ),
+  menus: contributionList(
+    pluginMenuItemContributionSchema,
+    PLUGIN_MENU_ITEM_LIMIT,
+    'Items in Orca’s menus, such as the terminal’s right-click menu; choosing one runs its `command`.',
+    PLUGIN_MENUS_SINCE
   )
 } satisfies Record<PluginContributionPoint, z.ZodType>
 
@@ -269,5 +281,7 @@ export const PLUGIN_CONTRIBUTION_POINT_POLICY: Record<
   // Why sandboxed-ui: only code reads a setting, and panels are the least code there is.
   settings: { execution: 'sandboxed-ui', catalogType: null, bindsContent: false },
   // Why declarative: a static item only names its own command; updating it needs a worker.
-  statusBarItems: { execution: 'declarative', catalogType: null, bindsContent: false }
+  statusBarItems: { execution: 'declarative', catalogType: null, bindsContent: false },
+  // Why declarative: an item only names its own command, which carries its own requirements.
+  menus: { execution: 'declarative', catalogType: null, bindsContent: false }
 }

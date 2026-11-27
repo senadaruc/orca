@@ -7,6 +7,7 @@ import {
 } from '../contributions/plugin-event-contribution'
 import type { PluginFileMatch } from '../contributions/plugin-file-match'
 import { validatePluginStatusBarItems } from '../contributions/plugin-status-bar-item-contribution'
+import { validatePluginMenus } from '../contributions/plugin-menu-contribution'
 
 type IdentifiedContribution = { id: string }
 type PathContribution = { path: string }
@@ -33,6 +34,7 @@ type ContributionValidationManifest = {
     newFiles: IdentifiedContribution[]
     settings: { key: string }[]
     statusBarItems: { id: string; command?: string }[]
+    menus: { location: string; command: string; when?: string }[]
   }
   capabilities: { kind: string }[]
 }
@@ -157,6 +159,7 @@ export function validatePluginManifestContributions(
   }
 
   validatePluginStatusBarItems(manifest.contributes, ctx)
+  validatePluginMenus(manifest, ctx)
   const commands = new Map(manifest.contributes.commands.map((command) => [command.id, command]))
   for (const [index, command] of manifest.contributes.commands.entries()) {
     if (command.action !== undefined && !isPluginCommandAliasActionId(command.action)) {

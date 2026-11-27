@@ -40,6 +40,10 @@ import { ClearPaneTitleMenuItem } from './ClearPaneTitleMenuItem'
 import type { TerminalQuickCommandMenuHost } from '@/hooks/use-terminal-quick-command-hosts'
 import { TerminalQuickCommandsSubmenu } from './TerminalQuickCommandsSubmenu'
 import { AddToChatSubmenu } from '../native-chat/AddToChatMenu'
+import {
+  PluginTerminalMenuSection,
+  type PluginTerminalMenuTarget
+} from './PluginTerminalMenuSection'
 
 type TerminalContextMenuProps = {
   open: boolean
@@ -77,6 +81,8 @@ type TerminalContextMenuProps = {
   quickCommandHostOwnershipPending: boolean
   quickCommandRepoLabel: string | null
   onQuickCommand: (command: TerminalQuickCommand, historyId: string) => void
+  /** What was right-clicked, for plugins' `terminal/context` items. */
+  pluginMenuTarget: PluginTerminalMenuTarget
   onAddQuickCommand: (hostId: ExecutionHostId) => void
   onToggleExpand: () => void
   onSetTitle: () => void
@@ -169,6 +175,7 @@ function TerminalContextMenuItems({
   quickCommandHostOwnershipPending,
   quickCommandRepoLabel,
   onQuickCommand,
+  pluginMenuTarget,
   onAddQuickCommand,
   onToggleExpand,
   onSetTitle,
@@ -261,6 +268,7 @@ function TerminalContextMenuItems({
           ) : null}
         </DropdownMenuItem>
       ) : null}
+      <PluginTerminalMenuSection target={pluginMenuTarget} />
       <DropdownMenuSeparator />
       <DropdownMenuItem className="whitespace-nowrap" onSelect={onSplitRight}>
         <PanelRightClose />

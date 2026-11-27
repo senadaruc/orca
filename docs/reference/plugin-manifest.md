@@ -45,6 +45,7 @@ Add `"$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schem
 | `contributes.newFiles` | [NewFileContribution](#newfilecontribution)[] | no | 1.4.245 | Untitled files the user can create from the + menu and the command palette. At most 16. |
 | `contributes.settings` | [SettingContribution](#settingcontribution)[] | no | 1.4.246 | Settings Orca shows under the plugin in Settings; code reads them with `settings.get` (`settings:own`). At most 64. |
 | `contributes.statusBarItems` | [StatusBarItemContribution](#statusbaritemcontribution)[] | no | 1.4.248 | Items in the status bar; pressing one runs its `command`, and a worker changes them with `statusBar.update`. With `main`, the worker runs for as long as the plugin is enabled. At most 8. |
+| `contributes.menus` | [MenuItemContribution](#menuitemcontribution)[] | no | 1.4.254 | Items in Orca’s menus, such as the terminal’s right-click menu; choosing one runs its `command`. At most 16. |
 | `contributes.agentHarnesses` | any[] | no | 1.4.245 | Reserved for coding-agent harness definitions; must be empty until their format is defined. |
 | `contributes.skills` | any[] | no | 1.4.245 | Reserved for agent skills; must be empty until their format is defined. |
 | `contributes.mcpServers` | any[] | no | 1.4.245 | Reserved for MCP server definitions; must be empty until their format is defined. |
@@ -210,6 +211,17 @@ An item in the status bar. Requires the `declarative` profile; a `trusted-worker
 | `tone` | `"neutral"` \| `"accent"` \| `"success"` \| `"warning"` \| `"danger"` | no | 1.4.248 | Colour of the item. Defaults to `neutral`. Example: `"warning"` |
 | `tooltip` | string | no | 1.4.248 | Shown on hover. Defaults to the plugin name. |
 | `command` | string | no | 1.4.248 | Id of a command this plugin contributes in `contributes.commands`, run when the item is pressed. Example: `"guard.showLog"` |
+
+## MenuItemContribution
+
+An item in one of Orca’s menus, shown under the plugin’s name. Requires the `declarative` profile. A `terminal/context` worker command's handler gets `args` `{ source: 'terminal', workspaceId: string | null, paneKey: string, terminalId?: string, selectionText?: string, selectionTruncated?: true, linkUrl?: string, cwd?: string }`: `workspaceId` and `paneKey` as `agent.status.changed` names them (null for the floating terminal), `terminalId` as `terminal.read` takes it. `selectionText` (cut at 16384 UTF-16 units, then `selectionTruncated`), `linkUrl` (an http or https link under the pointer, at most 2048 characters) and `cwd` (the terminal's directory on its host) come only with `terminal:read`.
+
+| Field | Type | Required | Since | Description |
+| --- | --- | --- | --- | --- |
+| `location` | `"terminal/context"` | yes | 1.4.254 | Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH. Example: `"terminal/context"` |
+| `command` | string | yes | 1.4.254 | Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked as its `args`. Example: `"chat.share"` |
+| `title` | string | no | 1.4.254 | Text of the item. Defaults to the command's title. Example: `"Share in team chat"` |
+| `when` | `"always"` \| `"selection"` \| `"link"` | no | 1.4.254 | `selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability. Example: `"selection"` |
 
 ## Capability
 

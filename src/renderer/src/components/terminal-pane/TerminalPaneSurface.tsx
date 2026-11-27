@@ -7,7 +7,7 @@ import { DaemonActionDialog } from '@/components/shared/useDaemonActions'
 import { AgentSessionContinuationDialog } from '@/components/agent-session-continuation/AgentSessionContinuationDialog'
 import { WORKSPACE_FILE_PATH_MIME, WORKSPACE_FILE_PATHS_MIME } from '@/lib/workspace-file-drag'
 import CloseTerminalDialog from './CloseTerminalDialog'
-import TerminalContextMenu from './TerminalContextMenu'
+import { TerminalPaneContextMenu } from './TerminalPaneContextMenu'
 import TerminalPaneHeaderOverlay from './TerminalPaneHeaderOverlay'
 import { isPaneOwnerRecoveryError, TerminalErrorToast } from './TerminalErrorToast'
 import { openTerminalBesideTab } from './open-terminal-beside-tab'
@@ -28,12 +28,10 @@ import {
   TerminalPaneSshReconnectPortals
 } from './TerminalPaneRuntimePortals'
 import type { TerminalPaneController } from './use-terminal-pane-controller'
-import { canCloseTerminalPane, terminalPaneCloseLabel } from './terminal-pane-close-affordance'
 import { useAppStore } from '@/store'
 import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host'
 import { useWslHostStartCardReplacesPaneError } from './use-wsl-host-stopped-pane'
-import { terminalPaneMenuAddToChat } from './clipboard/terminal-pane-menu-copy-actions'
 
 export function TerminalPaneSurface({
   controller
@@ -52,18 +50,13 @@ export function TerminalPaneSurface({
     beginPaneDragFromHeader,
     closeTerminalLinkActions,
     contextMenu,
-    contextMenuCanContinueInNewSession,
-    contextMenuCanToggleChat,
-    contextMenuIsChatView,
     cwd,
     daemonActions,
     dismissTerminalError,
     expectedLayoutLeafIdsAttr,
-    expandedPaneId,
     effectiveChatViewMode,
     handleCancelClose,
     handleConfirmClose,
-    handleContextMenuToggleNativeChat,
     handlePrimarySelectionAuxClick,
     handlePrimarySelectionMiddleMouseDown,
     handleRemoveTitle,
@@ -76,13 +69,9 @@ export function TerminalPaneSurface({
     hiddenStartupStyle,
     isActive,
     isTabPinned,
-    keybindings,
     managedPanes,
     managerRef,
-    menuAgentSessionId,
-    menuPaneHasCustomTitle,
     openDiskSpaceAnalyzer,
-    openQuickCommandEditor,
     paneCount,
     paneTitleBackground,
     paneTitleOverlayRects,
@@ -92,10 +81,6 @@ export function TerminalPaneSurface({
     quickCommandDraft,
     quickCommandEditorHostId,
     quickCommandEditorOpen,
-    quickCommandHostLoadFailed,
-    quickCommandHostOwnershipPending,
-    quickCommandRepoId,
-    quickCommandRepoLabel,
     renameInputRef,
     renameValue,
     renamingPaneId,
@@ -120,7 +105,6 @@ export function TerminalPaneSurface({
     terminalContentVisible,
     terminalLinkActionRequest,
     titleUsesLightSurface,
-    visibleQuickCommandHosts,
     visibleLaunchRefusal,
     visibleTerminalError,
     worktreeId
@@ -263,63 +247,7 @@ export function TerminalPaneSurface({
         paneIds={sessionRestoredBannerPaneIds}
       />
       <TerminalPaneNativeChatPortal controller={controller} />
-      <TerminalContextMenu
-        open={contextMenu.open}
-        onOpenChange={contextMenu.setOpen}
-        menuPoint={contextMenu.point}
-        menuOpenedAtRef={contextMenu.menuOpenedAtRef}
-        canClosePane={canCloseTerminalPane({
-          paneCount: contextMenu.paneCount,
-          showSplitButton,
-          isTabPinned
-        })}
-        closePaneLabel={terminalPaneCloseLabel(contextMenu.paneCount)}
-        canExpandPane={contextMenu.paneCount > 1}
-        canEqualizePaneSizes={contextMenu.paneCount > 1 && expandedPaneId === null}
-        menuPaneIsExpanded={
-          contextMenu.menuPaneId !== null && contextMenu.menuPaneId === expandedPaneId
-        }
-        onCopy={() => void contextMenu.onCopy()}
-        addToChat={
-          contextMenu.open
-            ? terminalPaneMenuAddToChat(contextMenu.menuPane, tabId, worktreeId)
-            : null
-        }
-        onSelectAll={contextMenu.onSelectAll}
-        onPaste={() => void contextMenu.onPaste()}
-        onSplitRight={contextMenu.onSplitRight}
-        onSplitDown={contextMenu.onSplitDown}
-        keybindings={keybindings}
-        onEqualizePaneSizes={contextMenu.onEqualizePaneSizes}
-        onClosePane={contextMenu.onClosePane}
-        onClearScreen={contextMenu.onClearScreen}
-        onResetTerminal={contextMenu.onResetTerminal}
-        canContinueAgentSessionInNewSession={contextMenuCanContinueInNewSession}
-        onContinueAgentSessionInNewSession={contextMenu.onContinueAgentSessionInNewSession}
-        onForkAgentSession={() => void contextMenu.onForkAgentSession()}
-        canToggleNativeChat={contextMenuCanToggleChat}
-        isNativeChatView={contextMenuIsChatView}
-        onToggleNativeChat={handleContextMenuToggleNativeChat}
-        onCopyAgentSessionContext={() => void contextMenu.onCopyAgentSessionContext()}
-        quickCommandHosts={visibleQuickCommandHosts}
-        quickCommandHostLoadFailed={quickCommandHostLoadFailed}
-        quickCommandHostOwnershipPending={quickCommandHostOwnershipPending}
-        quickCommandRepoLabel={quickCommandRepoLabel}
-        onQuickCommand={contextMenu.onQuickCommand}
-        onAddQuickCommand={(hostId) =>
-          quickCommandRepoId
-            ? openQuickCommandEditor({ type: 'repo', repoId: quickCommandRepoId }, hostId)
-            : openQuickCommandEditor({ type: 'global' }, hostId)
-        }
-        onToggleExpand={contextMenu.onToggleExpand}
-        onSetTitle={contextMenu.onSetTitle}
-        onClearPaneTitle={contextMenu.onClearPaneTitle}
-        canClearPaneTitle={menuPaneHasCustomTitle}
-        onCopyTerminalId={() => void contextMenu.onCopyTerminalId()}
-        onCopyPaneId={contextMenu.onCopyPaneId}
-        canCopyAgentSessionId={menuAgentSessionId !== null}
-        onCopyAgentSessionId={() => void contextMenu.onCopyAgentSessionId()}
-      />
+      <TerminalPaneContextMenu controller={controller} />
       <LinkActionPopover request={terminalLinkActionRequest} onClose={closeTerminalLinkActions} />
       {quickCommandEditorOpen ? (
         <TerminalQuickCommandEditorDialog

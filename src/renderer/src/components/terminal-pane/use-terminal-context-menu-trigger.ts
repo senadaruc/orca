@@ -3,6 +3,7 @@ import type { ManagedPane, PaneManager } from '@/lib/pane-manager/pane-manager'
 import type { TerminalPasteSource } from './input/paste/terminal-paste-model'
 import { copyTerminalSelection } from './clipboard/terminal-selection-copy'
 import { CLOSE_ALL_CONTEXT_MENUS_EVENT } from '@/lib/close-all-context-menus'
+import { rememberTerminalContextMenuLink } from './links/terminal-context-menu-link'
 import {
   claimTerminalRightClickPasteMouseDown,
   isTerminalRightClickPasteGesture
@@ -53,7 +54,8 @@ export function useTerminalContextMenuTrigger({
   const openContextMenu = (
     event: React.MouseEvent<HTMLElement>,
     clickedPaneId: number | null,
-    boundsElement: HTMLElement
+    boundsElement: HTMLElement,
+    onTerminalBody: boolean
   ): void => {
     event.preventDefault()
     window.dispatchEvent(new Event(CLOSE_ALL_CONTEXT_MENUS_EVENT))
@@ -89,6 +91,11 @@ export function useTerminalContextMenuTrigger({
     }
 
     menuOpenedAtRef.current = Date.now()
+    // Why every pane: a menu opened off any pane targets the active one, whose old link is stale.
+    for (const pane of manager.getPanes()) {
+      const pointer = pane === clickedPane && onTerminalBody ? event.nativeEvent : null
+      rememberTerminalContextMenuLink(pane.terminal, pointer)
+    }
     const bounds = boundsElement.getBoundingClientRect()
     setPoint({ x: event.clientX - bounds.left, y: event.clientY - bounds.top })
     setOpen(true)
@@ -119,7 +126,7 @@ export function useTerminalContextMenuTrigger({
       contextPaneIdRef.current = null
       return
     }
-    openContextMenu(event, findClickedPane(target)?.id ?? null, event.currentTarget)
+    openContextMenu(event, findClickedPane(target)?.id ?? null, event.currentTarget, true)
   }
 
   const onPaneTitleContextMenu = (event: React.MouseEvent<HTMLElement>, paneId: number): void => {
@@ -128,7 +135,7 @@ export function useTerminalContextMenuTrigger({
       event.preventDefault()
       return
     }
-    openContextMenu(event, paneId, boundsElement)
+    openContextMenu(event, paneId, boundsElement, false)
   }
 
   return {

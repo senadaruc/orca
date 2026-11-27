@@ -31,3 +31,28 @@ export function statusBarContributionRows(titles: readonly string[]): PluginCont
     tone: 'default'
   }))
 }
+
+/** Each item's own title, else its command's. */
+export function menuItemTitles(
+  items: readonly { command: string; title?: string }[] | undefined,
+  commands: readonly { id: string; title: string }[]
+): string[] {
+  return (items ?? []).map(
+    (item) =>
+      item.title || commands.find((command) => command.id === item.command)?.title || item.command
+  )
+}
+
+export function menuContributionRows(titles: readonly string[]): PluginContribution[] {
+  const detail = translate(
+    'auto.components.settings.pluginContributions.terminalMenu',
+    'Terminal right-click menu'
+  )
+  return titles.map((title, index) => ({
+    key: `menus:${index}`,
+    kind: 'menus',
+    title,
+    detail,
+    tone: 'default'
+  }))
+}

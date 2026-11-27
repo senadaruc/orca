@@ -95,6 +95,7 @@ function renderMenu(overrides: Record<string, unknown> = {}): string {
     quickCommandHostOwnershipPending: false,
     quickCommandRepoLabel: 'Orca',
     onQuickCommand: vi.fn(),
+    pluginMenuTarget: { hasSelection: false, linkUrl: null, onRun: vi.fn() },
     onAddQuickCommand: vi.fn(),
     onToggleExpand: vi.fn(),
     onSetTitle: vi.fn(),

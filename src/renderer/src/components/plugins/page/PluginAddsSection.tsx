@@ -12,6 +12,7 @@ import {
   PanelRight,
   PenTool,
   Server,
+  SquareMousePointer,
   SquareTerminal
 } from 'lucide-react'
 import type {
@@ -107,7 +108,8 @@ const CONTRIBUTION_ICON: Record<PluginContributionKind, React.ReactNode> = {
   customEditors: <PenTool />,
   vmRecipes: <Server />,
   newFiles: <FilePlus />,
-  statusBarItems: <PanelBottom />
+  statusBarItems: <PanelBottom />,
+  menus: <SquareMousePointer />
 }
 
 type AddsCommand = {
@@ -256,6 +258,7 @@ function useContributionRowActions(
       case 'customEditors':
       case 'vmRecipes':
       case 'statusBarItems':
+      case 'menus':
         // Themes have "Use now" above the list; editors open from their new files; recipes have nothing to try here.
         return null
     }
