@@ -183,6 +183,12 @@ describe('createGrazrService actions', () => {
     const notices = await service(scriptedRunner({ stdout })).drainNotices(LOCAL)
     expect(notices).toEqual([{ ts: '2026-10-22T10:00:00Z', title: 'Swapped', body: 'work' }])
   })
+
+  it('reads a notice whose ts is the engine float of epoch seconds', async () => {
+    const stdout = '{"ts": 1792144800.123456, "title": "Swapped", "body": "work"}\n'
+    const notices = await service(scriptedRunner({ stdout })).drainNotices(LOCAL)
+    expect(notices).toEqual([{ ts: '2026-10-16T10:00:00.123Z', title: 'Swapped', body: 'work' }])
+  })
 })
 
 describe('createGrazrService enrolCommand', () => {
