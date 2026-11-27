@@ -1,5 +1,9 @@
 import { buildTerminalHttpLogicalLines, hasHardWrappedRows } from './terminal-http-logical-lines'
 import { extractTerminalHttpLinks } from './terminal-http-url-extraction'
+import {
+  extractTerminalForgeReferences,
+  type ParsedTerminalForgeReference
+} from './terminal-forge-reference-extraction'
 import { dedupeLogicalLines } from './terminal-link-logical-line-deduplication'
 import { rangeForParsedLinkOnRow } from './terminal-link-row-range'
 import { extractTerminalFileLinkReadings, type ParsedTerminalFileLink } from './terminal-links'
@@ -46,6 +50,41 @@ export function findTerminalHttpLinkAtBufferPosition(
     }
   }
   return null
+}
+
+/** Shorthand references (`!123`, `#123`) shown on one row, read across its soft wraps. */
+export function findTerminalForgeReferencesOnRow(
+  buffer: TerminalLinkBuffer,
+  bufferLineNumber: number
+): { reference: ParsedTerminalForgeReference; range: TerminalLinkBufferRange }[] {
+  const logicalLine = buildWrappedLogicalLine(buffer, bufferLineNumber)
+  if (!logicalLine) {
+    return []
+  }
+  return extractTerminalForgeReferences(logicalLine.text).flatMap((reference) => {
+    const range = rangeForParsedLinkOnRow(
+      logicalLine,
+      reference.startIndex,
+      reference.endIndex,
+      bufferLineNumber
+    )
+    return range &&
+      !terminalLogicalLinkHasOscLink(buffer, logicalLine, reference.startIndex, reference.endIndex)
+      ? [{ reference, range }]
+      : []
+  })
+}
+
+export function findTerminalForgeReferenceAtBufferPosition(
+  buffer: TerminalLinkBuffer,
+  position: TerminalLinkBufferPosition,
+  terminalColumns: number
+): ParsedTerminalForgeReference | null {
+  return (
+    findTerminalForgeReferencesOnRow(buffer, position.y).find(({ range }) =>
+      rangeContainsBufferPosition(range, position, terminalColumns)
+    )?.reference ?? null
+  )
 }
 
 export function buildCandidateLogicalLinesForBufferPosition(

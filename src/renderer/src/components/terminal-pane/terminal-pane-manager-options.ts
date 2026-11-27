@@ -21,6 +21,7 @@ import { UNRESOLVED_OWNER_HOST_ID } from '../../../../shared/execution-host'
 import { scheduleRuntimeGraphSync } from '@/runtime/sync-runtime-graph'
 import { acquireWebviewsDragPassthrough } from '../browser-pane/host-guest/webview-registry'
 import { handleTerminalWebLinkClick } from './links/http/terminal-web-link-click'
+import { createTerminalForgeReferenceTargetResolver } from './links/forge-references/terminal-forge-reference-workspace'
 import { createTerminalPaneCreatedHandler } from './terminal-pane-pane-created'
 import { createTerminalPaneClosedHandler } from './terminal-pane-pane-closed'
 import {
@@ -189,6 +190,7 @@ export function createTerminalPaneManagerOptions(
         actionDestinations: context.getHttpLinkActionDestinations(paneId)
       })
     },
+    resolveForgeReferenceTarget: createTerminalForgeReferenceTargetResolver(worktreeId),
     linkOpenHint: context.getUrlOpenLinkHint,
     formatLinkTooltip: (paneId, url, hint) =>
       formatTerminalUrlTooltip(url, hint, context.getHttpLinkSourceOwnerForPane(paneId)),

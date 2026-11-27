@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type ILink, type ITerminalOptions } from '@xterm/xterm'
 
 import { createWrappedTerminalHttpLinkProvider } from '../../components/terminal-pane/links/http/wrapped-terminal-http-link-provider'
+import { createTerminalForgeReferenceLinkProvider } from '../../components/terminal-pane/links/forge-references/terminal-forge-reference-link-provider'
 import { TERMINAL_HTTP_URL_REGEX } from '../../../../shared/terminal/links/terminal-http-url-extraction'
 import type { TerminalLeafId } from '../../../../shared/workspace-layout/stable-pane-id'
 import type { DragReorderCallbacks, DragReorderState } from './pane-drag-reorder'
@@ -106,6 +107,16 @@ export function createPaneDOM(
   } satisfies Pick<ILink, 'activate' | 'hover' | 'leave'>
   if (options.onLinkClick) {
     terminal.registerLinkProvider(createWrappedTerminalHttpLinkProvider(terminal, linkHandlers))
+  }
+  const { resolveForgeReferenceTarget } = options
+  if (options.onLinkClick && resolveForgeReferenceTarget) {
+    terminal.registerLinkProvider(
+      createTerminalForgeReferenceLinkProvider(
+        terminal,
+        () => resolveForgeReferenceTarget(id),
+        linkHandlers
+      )
+    )
   }
   const webLinksAddon = new WebLinksAddon(options.onLinkClick ? linkHandlers.activate : undefined, {
     ...linkHandlers,

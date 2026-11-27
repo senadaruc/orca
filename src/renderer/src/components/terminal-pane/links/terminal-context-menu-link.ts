@@ -1,6 +1,7 @@
 import type { Terminal } from '@xterm/xterm'
 import { getTerminalBufferPositionForMouseEvent } from '../terminal-mouse-buffer-position'
 import { findTerminalHttpLinkAtBufferPosition } from '../../../../../shared/terminal/links/terminal-link-buffer-hit-testing'
+import { findTerminalForgeReferenceUrlAtBufferPosition } from './forge-references/terminal-forge-reference-link-provider'
 
 // Why: xterm keeps OSC 8 targets private; its link handler's hover/leave is the public view.
 const hoveredOscLinks = new WeakMap<Terminal, string>()
@@ -15,7 +16,8 @@ export function setHoveredTerminalOscLink(terminal: Terminal, target: string | n
 }
 
 /** Records the link under a right-click (plain-text URL at the pointer, else the hovered OSC 8
- *  target); a null pointer clears it, as for a right-click on the pane title. */
+ *  target, else a resolved `!123`/`#123` reference); a null pointer clears it, as for a
+ *  right-click on the pane title. */
 export function rememberTerminalContextMenuLink(
   terminal: Terminal,
   pointer: MouseEvent | null
@@ -23,7 +25,8 @@ export function rememberTerminalContextMenuLink(
   const position = pointer ? getTerminalBufferPositionForMouseEvent(terminal, pointer) : null
   const link = position
     ? (findTerminalHttpLinkAtBufferPosition(terminal.buffer.active, position, terminal.cols) ??
-      hoveredOscLinks.get(terminal))
+      hoveredOscLinks.get(terminal) ??
+      findTerminalForgeReferenceUrlAtBufferPosition(terminal, position))
     : undefined
   if (link) {
     contextMenuLinks.set(terminal, link)

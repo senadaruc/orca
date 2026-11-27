@@ -11,6 +11,7 @@ import type { GlobalSettings } from '../../../../shared/global-settings-types'
 import type { TerminalLeafId } from '../../../../shared/workspace-layout/stable-pane-id'
 import type { TerminalPanePlacement } from '../../../../shared/workspace-layout/terminal-pane-placement'
 import type { TerminalWebglAutoDecision } from './terminal-webgl-auto-policy'
+import type { TerminalForgeReferenceTarget } from '../../components/terminal-pane/links/forge-references/terminal-forge-reference-target'
 
 export type { TerminalScrollIntentTarget } from './terminal-scroll-intent'
 
@@ -76,6 +77,8 @@ export type PaneManagerOptions = {
   terminalInlineImagesEnabled?: () => boolean
   terminalTuiScrollSensitivity?: () => number | undefined
   onLinkClick?: (paneId: number, event: MouseEvent | undefined, url: string) => void
+  /** Forge for `!123` / `#123` shorthand links; absent or null leaves them as plain text. */
+  resolveForgeReferenceTarget?: (paneId: number) => TerminalForgeReferenceTarget | null
   // Resolve hints per hover so settings stay current; require wiring at compile time, scoped to the hovered pane’s host routes.
   // Why: required so dropping the wiring is a compile error — an optional hint with a
   // default would silently serve stale copy that no test can distinguish.
