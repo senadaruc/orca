@@ -83,4 +83,29 @@ describe('contributes.menus', () => {
       )
     ).toBe('')
   })
+
+  it('takes primary only on one terminal/link item', () => {
+    const read = [{ kind: 'terminal:read' }]
+    expect(
+      issues(
+        manifest(
+          [{ location: 'terminal/link', command: 'chat.share', primary: 'reviewLink' }],
+          read
+        )
+      )
+    ).toBe('')
+    expect(
+      issues(
+        manifest(
+          [{ location: 'terminal/context', command: 'chat.share', primary: 'reviewLink' }],
+          read
+        )
+      )
+    ).toContain('primary applies only to a terminal/link item')
+    expect(
+      issues(
+        manifest([{ location: 'terminal/link', command: 'chat.share', primary: 'issueLink' }], read)
+      )
+    ).not.toBe('')
+  })
 })

@@ -187,6 +187,7 @@ An item in one of Orca’s menus, shown under the plugin’s name. Requires the 
 - `command` (string, required, since 1.4.253): Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked or clicked as its `args`.
 - `title` (string, since 1.4.253): Text of the item. Defaults to the command's title.
 - `when` ("always" | "selection" | "link", since 1.4.253): `selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability. A `terminal/link` item always has a link, so it takes only `always` or `link`.
+- `primary` ("reviewLink", since 1.4.253): `reviewLink`: on a link to a GitLab merge request (`/<project>/-/merge_requests/<n>`) or a GitHub pull request (`/<owner>/<repo>/pull/<n>`), on any host, the item takes the place of Orca’s own first entry: it is listed first with the Cmd/Ctrl+click shortcut, a Cmd/Ctrl+click on the link runs it, and Shift+Cmd/Ctrl+click still opens the browser. On any other link it is an ordinary item. Only on `terminal/link`, one per plugin; when several plugins set it, the first in Orca’s plugin list takes the link and the others stay ordinary items.
 
 ## Capability
 

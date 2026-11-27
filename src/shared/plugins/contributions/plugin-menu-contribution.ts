@@ -10,6 +10,9 @@ export const PLUGIN_MENU_TITLE_MAX_LENGTH = 64
 export const PLUGIN_MENU_LOCATIONS = ['terminal/context', 'terminal/link'] as const
 export type PluginMenuLocation = (typeof PLUGIN_MENU_LOCATIONS)[number]
 export const PLUGIN_MENU_WHEN = ['always', 'selection', 'link'] as const
+/** Links whose direct click a `terminal/link` item may take over. */
+export const PLUGIN_MENU_PRIMARY = ['reviewLink'] as const
+export type PluginMenuPrimary = (typeof PLUGIN_MENU_PRIMARY)[number]
 /** Terminal output reaches the command only with this capability. */
 export const PLUGIN_TERMINAL_MENU_READ_CAPABILITY = 'terminal:read'
 /** UTF-16 code units of selection passed on; longer selections are cut and flagged. */
@@ -53,6 +56,16 @@ export const pluginMenuItemContributionSchema = z
           SINCE,
           ['selection']
         )
+      ),
+    primary: z
+      .enum(PLUGIN_MENU_PRIMARY)
+      .optional()
+      .meta(
+        pluginFieldDoc(
+          '`reviewLink`: on a link to a GitLab merge request (`/<project>/-/merge_requests/<n>`) or a GitHub pull request (`/<owner>/<repo>/pull/<n>`), on any host, the item takes the place of Orca’s own first entry: it is listed first with the Cmd/Ctrl+click shortcut, a Cmd/Ctrl+click on the link runs it, and Shift+Cmd/Ctrl+click still opens the browser. On any other link it is an ordinary item. Only on `terminal/link`, one per plugin; when several plugins set it, the first in Orca’s plugin list takes the link and the others stay ordinary items.',
+          SINCE,
+          ['reviewLink']
+        )
       )
   })
   .strict()
@@ -72,7 +85,7 @@ export function validatePluginMenus(
   manifest: {
     contributes: {
       commands: readonly { id: string }[]
-      menus: readonly { location: string; command: string; when?: string }[]
+      menus: readonly { location: string; command: string; when?: string; primary?: string }[]
     }
     capabilities: readonly { kind: string }[]
   },
@@ -83,6 +96,7 @@ export function validatePluginMenus(
     (capability) => capability.kind === PLUGIN_TERMINAL_MENU_READ_CAPABILITY
   )
   const placed = new Set<string>()
+  const primaries = new Set<string>()
   for (const [index, item] of manifest.contributes.menus.entries()) {
     const path = ['contributes', 'menus', index]
     if (!commands.has(item.command)) {
@@ -107,6 +121,22 @@ export function validatePluginMenus(
         path: [...path, 'when'],
         message: 'a terminal/link item has a link and never a selection: use "always" or "link"'
       })
+    }
+    if (item.primary !== undefined) {
+      if (item.location !== 'terminal/link') {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'primary'],
+          message: 'primary applies only to a terminal/link item'
+        })
+      } else if (primaries.has(item.primary)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'primary'],
+          message: `another terminal/link item is already primary for ${item.primary}`
+        })
+      }
+      primaries.add(item.primary)
     }
     if (pluginMenuItemReadsTerminal(item) && !canRead) {
       const field = item.location === 'terminal/link' ? 'location' : 'when'

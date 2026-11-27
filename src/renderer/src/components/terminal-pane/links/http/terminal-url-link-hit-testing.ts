@@ -12,6 +12,7 @@ import {
   buildHttpLinkActions,
   httpLinkDirectClickDestination,
   openRoutedHttpLink,
+  type HttpLinkAction,
   type HttpLinkActionDestinations,
   type HttpLinkDestination,
   type HttpLinkRoutingPreferenceRequester
@@ -24,9 +25,13 @@ import {
 import { translate } from '@/i18n/i18n'
 import {
   openTerminalReviewItemOrFallback,
-  type TerminalReviewItemOpener,
   type TerminalReviewItemResolver
 } from '../forge-references/terminal-review-item-link'
+
+/** A plugin's `terminal/link` item that takes this link's direct click; null leaves it to Orca. */
+export type TerminalPluginPrimaryLinkResolver = (
+  url: string
+) => (HttpLinkAction & { key: string }) | null
 
 type UrlLinkHitTestDeps = {
   worktreeId: string
@@ -39,6 +44,7 @@ type UrlLinkHitTestDeps = {
   actionDestination?: string
   forceDestination?: TerminalHttpLinkDestination
   resolveReviewItem?: TerminalReviewItemResolver
+  resolvePluginPrimaryLink?: TerminalPluginPrimaryLinkResolver | null
 }
 
 type UrlLinkClickFallbackDeps = {
@@ -50,6 +56,7 @@ type UrlLinkClickFallbackDeps = {
   getLinkActionContext?: () => TerminalLinkActionContext | null
   getActionDestinations?: () => TerminalHttpLinkActionDestinations
   resolveReviewItem?: TerminalReviewItemResolver
+  resolvePluginPrimaryLink?: TerminalPluginPrimaryLinkResolver | null
 }
 
 export type HttpLinkClickFallbackBinding = IDisposable & {
@@ -79,22 +86,23 @@ function openInSourceGroupFor(url: string, deps: UrlLinkHitTestDeps) {
   }
 }
 
-// Orca's item view takes the direct click; Shift+click and the menu keep the browser routes.
-function handleTerminalReviewItemLink(
+// The primary (a plugin item or Orca's item view) takes the direct click; Shift+click and the
+// menu keep the browser routes.
+function handleTerminalPrimaryLink(
   url: string,
   event: MouseEvent | undefined,
   deps: UrlLinkHitTestDeps,
-  openInOrca: TerminalReviewItemOpener
+  primaryFor: (openInBrowser: () => void) => HttpLinkAction,
+  pluginPrimaryKey?: string
 ): boolean {
   const openInBrowser = (destination = deps.actionDestinations?.primary): void =>
     openRoutedHttpLink(url, { ...deps, modifierHeld: false, forceDestination: destination })
-  const openInOrcaView = (): Promise<void> =>
-    openTerminalReviewItemOrFallback(openInOrca, openInBrowser)
+  const primary = primaryFor(openInBrowser)
   if (isTerminalHttpLinkActivation(event)) {
     if (event?.shiftKey) {
       openInBrowser()
     } else {
-      void openInOrcaView()
+      void primary.run()
     }
     return true
   }
@@ -107,16 +115,13 @@ function handleTerminalReviewItemLink(
     destination: deps.actionDestination ?? url,
     kind: 'url',
     linkUrl: url,
-    primary: {
-      orcaView: true,
-      label: translate('auto.components.sidebar.WorktreeCardMeta.2c67730e07', 'Open in Orca'),
-      run: openInOrcaView
-    },
+    primary,
     alternate: browser.primary,
     secondaryActions: [
       ...(browser.alternate ? [browser.alternate] : []),
       ...(browser.secondaryActions ?? [])
-    ]
+    ],
+    ...(pluginPrimaryKey ? { pluginPrimaryKey } : {})
   })
 }
 
@@ -125,9 +130,18 @@ export function handleTerminalHttpLink(
   event: MouseEvent | undefined,
   deps: UrlLinkHitTestDeps
 ): boolean {
+  const pluginPrimary = deps.resolvePluginPrimaryLink?.(url)
+  if (pluginPrimary) {
+    const { key, ...primary } = pluginPrimary
+    return handleTerminalPrimaryLink(url, event, deps, () => primary, key)
+  }
   const openReviewItem = deps.resolveReviewItem?.(url)
   if (openReviewItem) {
-    return handleTerminalReviewItemLink(url, event, deps, openReviewItem)
+    return handleTerminalPrimaryLink(url, event, deps, (openInBrowser) => ({
+      orcaView: true,
+      label: translate('auto.components.sidebar.WorktreeCardMeta.2c67730e07', 'Open in Orca'),
+      run: () => openTerminalReviewItemOrFallback(openReviewItem, openInBrowser)
+    }))
   }
   if (isTerminalHttpLinkActivation(event)) {
     const forceDestination =
@@ -221,7 +235,8 @@ export function installHttpLinkClickFallback(
         requestOpenLinksInAppPreference: deps.requestOpenLinksInAppPreference,
         linkActionContext: deps.getLinkActionContext?.(),
         actionDestinations: deps.getActionDestinations?.(),
-        resolveReviewItem: deps.resolveReviewItem
+        resolveReviewItem: deps.resolveReviewItem,
+        resolvePluginPrimaryLink: deps.resolvePluginPrimaryLink
       })
     )
     if (handled) {

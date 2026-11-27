@@ -26,6 +26,7 @@ import type { TerminalLinkActionContext } from '../terminal-link-action-request'
 import { handleTerminalFileLink } from './terminal-file-link-actions'
 import { showFileLinkOpenFailureToast } from '@/lib/file-link-open-failure-toast'
 import type { TerminalReviewItemResolver } from '../forge-references/terminal-review-item-link'
+import type { TerminalPluginPrimaryLinkResolver } from '../http/terminal-url-link-hit-testing'
 
 export type LinkHandlerDeps = {
   worktreeId: string
@@ -45,6 +46,8 @@ export type LinkHandlerDeps = {
   /** The terminal tab whose panes print these links; editor opens place beside its group. */
   sourceTabId?: string
   resolveReviewItem?: TerminalReviewItemResolver
+  /** Per pane: a plugin item that takes the link's direct click runs in that pane's terminal. */
+  pluginPrimaryLinkResolverFor?: (paneId: number) => TerminalPluginPrimaryLinkResolver
 }
 
 type ProvidedFileLink = {

@@ -16,9 +16,11 @@ import {
 import {
   getTerminalFileOpenHint,
   getTerminalUrlOpenHint,
+  primaryLinkHintOptions,
   terminalUrlOpenHintOptionsFor
 } from './links/terminal-link-open-hints'
 import { createTerminalReviewItemResolver } from './links/forge-references/terminal-review-item-open'
+import { createPluginPrimaryLinkResolver } from './plugin-terminal-menu-run'
 import type { LinkHandlerDeps } from './links/files/terminal-link-handlers'
 import type { TerminalPathExistsCache } from './terminal-path-exists-cache'
 import type { TerminalLinkActionContext } from './links/terminal-link-action-request'
@@ -180,7 +182,8 @@ export function prepareTerminalPaneMount(
     getRuntimeTerminalHandleForPane: (id) => resolveTerminalRuntimeHandle(paneTransports.get(id)),
     getLinkActionContext,
     sourceTabId: deps.tabId,
-    resolveReviewItem: createTerminalReviewItemResolver(deps.worktreeId)
+    resolveReviewItem: createTerminalReviewItemResolver(deps.worktreeId),
+    pluginPrimaryLinkResolverFor: createPluginPrimaryLinkResolver(deps)
   }
   let resizeRaf: number | null = null
   const queueResizeAll = (focusActive: boolean): void => {
@@ -243,7 +246,6 @@ export function prepareTerminalPaneMount(
     getPtyIdForPane: (paneId) => paneTransports.get(paneId)?.getPtyId() ?? null,
     getTabWideAgentHintLeafId: deps.getTabWideAgentHintLeafId
   })
-  const fileOpenLinkHint = getTerminalFileOpenHint()
   const getUrlOpenLinkHint = (paneId: number, url?: string): string =>
     getTerminalUrlOpenHint({
       ...terminalUrlOpenHintOptionsFor(
@@ -252,7 +254,7 @@ export function prepareTerminalPaneMount(
         canOpenOwnedBrowserForPane(paneId)
       ),
       showActions: terminalLinkClickBehaviorFor(deps.settingsRef.current) === 'actions',
-      reviewItem: Boolean(url && linkDeps.resolveReviewItem?.(url))
+      ...primaryLinkHintOptions(linkDeps, paneId, url)
     })
   return {
     container,
@@ -267,7 +269,7 @@ export function prepareTerminalPaneMount(
     ptyDeps,
     deferredSplitHandoffs,
     unregisterRuntimeTab,
-    fileOpenLinkHint,
+    fileOpenLinkHint: getTerminalFileOpenHint(),
     getPaneLinkCwd,
     getUrlOpenLinkHint,
     getHttpLinkSourceOwnerForPane,

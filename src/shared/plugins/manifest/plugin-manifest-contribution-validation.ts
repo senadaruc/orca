@@ -34,7 +34,7 @@ type ContributionValidationManifest = {
     newFiles: IdentifiedContribution[]
     settings: { key: string }[]
     statusBarItems: { id: string; command?: string }[]
-    menus: { location: string; command: string; when?: string }[]
+    menus: { location: string; command: string; when?: string; primary?: string }[]
   }
   capabilities: { kind: string }[]
 }

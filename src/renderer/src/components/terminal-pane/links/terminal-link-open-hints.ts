@@ -3,6 +3,7 @@ import {
   type HttpLinkActionDestinations
 } from '@/lib/browser/navigation/http-link-destinations'
 import type { HttpLinkSourceOwner } from '@/lib/browser/navigation/http-link-routing'
+import type { LinkHandlerDeps } from './files/terminal-link-handlers'
 
 export function isMacPlatform(): boolean {
   return navigator.userAgent.includes('Mac')
@@ -44,6 +45,20 @@ export type TerminalUrlOpenHintOptions = {
   showActions?: boolean
   /** A merge request, pull request or issue Orca opens in its own view. */
   reviewItem?: boolean
+  /** The title of a plugin item that takes the direct click from Orca. */
+  pluginPrimaryTitle?: string
+}
+
+/** What takes a link's direct click in this pane: a plugin item, else Orca's own item view. */
+export function primaryLinkHintOptions(
+  deps: Pick<LinkHandlerDeps, 'pluginPrimaryLinkResolverFor' | 'resolveReviewItem'>,
+  paneId: number,
+  url: string | undefined
+): Pick<TerminalUrlOpenHintOptions, 'pluginPrimaryTitle' | 'reviewItem'> {
+  const pluginPrimaryTitle = url ? deps.pluginPrimaryLinkResolverFor?.(paneId)(url)?.label : ''
+  return pluginPrimaryTitle
+    ? { pluginPrimaryTitle }
+    : { reviewItem: Boolean(url && deps.resolveReviewItem?.(url)) }
 }
 
 // Why: remote owners advertise Orca only when their existing browser route is eligible.
@@ -72,7 +87,12 @@ export function terminalUrlOpenHintOptionsFor(
 export function getTerminalUrlOpenHint(options: TerminalUrlOpenHintOptions = {}): string {
   const invertsToOrca = options.modifierInverts === true && options.openLinksInApp !== true
   const prefix = terminalLinkActionHintPrefix(options.showActions !== false)
-  // Shift keeps the browser route the direct click took before Orca's view claimed it.
+  // Shift keeps the browser route the direct click took before a plugin or Orca's view claimed it.
+  if (options.pluginPrimaryTitle) {
+    return isMacPlatform()
+      ? `${prefix}⌘+click for ${options.pluginPrimaryTitle}, or ⇧⌘+click for browser`
+      : `${prefix}Ctrl+click for ${options.pluginPrimaryTitle}, or Shift+Ctrl+click for browser`
+  }
   if (options.reviewItem) {
     return isMacPlatform()
       ? `${prefix}⌘+click to open in Orca, or ⇧⌘+click for browser`

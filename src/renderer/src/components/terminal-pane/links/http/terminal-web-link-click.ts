@@ -6,6 +6,7 @@ import {
   findHttpLinkAtTerminalMouseEvent,
   handleTerminalHttpLink,
   type TerminalHttpLinkActionDestinations,
+  type TerminalPluginPrimaryLinkResolver,
   type TerminalLinkRoutingPreferenceRequester
 } from './terminal-url-link-hit-testing'
 import type { HttpLinkSourceOwner } from '@/lib/browser/navigation/http-link-routing'
@@ -26,6 +27,7 @@ type TerminalWebLinkClickDeps = Pick<
   requestOpenLinksInAppPreference?: TerminalLinkRoutingPreferenceRequester
   linkActionContext?: TerminalLinkActionContext | null
   actionDestinations?: TerminalHttpLinkActionDestinations
+  resolvePluginPrimaryLink?: TerminalPluginPrimaryLinkResolver | null
 }
 
 export function handleTerminalWebLinkClick(
@@ -51,7 +53,8 @@ export function handleTerminalWebLinkClick(
       requestOpenLinksInAppPreference: deps.requestOpenLinksInAppPreference,
       linkActionContext: deps.linkActionContext,
       actionDestinations: deps.actionDestinations,
-      resolveReviewItem: deps.resolveReviewItem
+      resolveReviewItem: deps.resolveReviewItem,
+      resolvePluginPrimaryLink: deps.resolvePluginPrimaryLink
     })
     // Use logical hit testing because WebLinksAddon knows only a physical row of wrapped URLs.
     event.preventDefault()

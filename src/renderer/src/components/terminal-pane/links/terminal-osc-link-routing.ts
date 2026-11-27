@@ -9,7 +9,8 @@ import {
 import {
   handleTerminalHttpLink,
   type TerminalHttpLinkActionDestinations,
-  type TerminalLinkRoutingPreferenceRequester
+  type TerminalLinkRoutingPreferenceRequester,
+  type TerminalPluginPrimaryLinkResolver
 } from './http/terminal-url-link-hit-testing'
 import type { HttpLinkSourceOwner } from '@/lib/browser/navigation/http-link-routing'
 import type { TerminalLinkActionContext } from './terminal-link-action-request'
@@ -59,6 +60,7 @@ export function handleOscLink(
       requestOpenLinksInAppPreference?: TerminalLinkRoutingPreferenceRequester
       linkActionContext?: TerminalLinkActionContext | null
       actionDestinations?: TerminalHttpLinkActionDestinations
+      resolvePluginPrimaryLink?: TerminalPluginPrimaryLinkResolver | null
     }
 ): boolean {
   if (!isDesktopOscLinkActivation(event)) {
@@ -97,7 +99,8 @@ export function handleOscLink(
         linkActionContext: deps.linkActionContext,
         actionDestinations: deps.actionDestinations,
         actionDestination: rawText,
-        resolveReviewItem: deps.resolveReviewItem
+        resolveReviewItem: deps.resolveReviewItem,
+        resolvePluginPrimaryLink: deps.resolvePluginPrimaryLink
       })
     )
   }

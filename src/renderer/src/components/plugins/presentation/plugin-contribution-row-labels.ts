@@ -32,22 +32,31 @@ export function statusBarContributionRows(titles: readonly string[]): PluginCont
   }))
 }
 
-export type MenuContributionItem = { title: string; location: string }
+export type MenuContributionItem = { title: string; location: string; primary?: string }
 
 /** Each item's own title, else its command's, with the menu it joins. */
 export function menuContributionItems(
-  items: readonly { command: string; title?: string; location: string }[] | undefined,
+  items:
+    | readonly { command: string; title?: string; location: string; primary?: string }[]
+    | undefined,
   commands: readonly { id: string; title: string }[]
 ): MenuContributionItem[] {
   return (items ?? []).map((item) => ({
     title:
       item.title || commands.find((command) => command.id === item.command)?.title || item.command,
-    location: item.location
+    location: item.location,
+    ...(item.primary ? { primary: item.primary } : {})
   }))
 }
 
-function menuLocationLabel(location: string): string {
-  return location === 'terminal/link'
+function menuLocationLabel(item: MenuContributionItem): string {
+  if (item.location === 'terminal/link' && item.primary === 'reviewLink') {
+    return translate(
+      'auto.components.settings.pluginContributions.terminalLinkMenuReviewPrimary',
+      'Terminal link menu · Primary action for merge request and pull request links'
+    )
+  }
+  return item.location === 'terminal/link'
     ? translate(
         'auto.components.settings.pluginContributions.terminalLinkMenu',
         'Terminal link menu'
@@ -63,7 +72,7 @@ export function menuContributionRows(items: readonly MenuContributionItem[]): Pl
     key: `menus:${index}`,
     kind: 'menus',
     title: item.title,
-    detail: menuLocationLabel(item.location),
+    detail: menuLocationLabel(item),
     tone: 'default'
   }))
 }

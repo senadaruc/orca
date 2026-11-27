@@ -20,6 +20,8 @@ export type TerminalLinkActionRequest = LinkActionRequest & {
   paneId: number
   /** The http(s) URL a `url` request opens, which `destination` may only abbreviate. */
   linkUrl?: string
+  /** The plugin `terminal/link` item shown as `primary`, left out of its plugin's section. */
+  pluginPrimaryKey?: string
 }
 
 export type TerminalLinkActionRequester = (request: TerminalLinkActionRequest) => void
@@ -45,7 +47,14 @@ export function closeTerminalLinkActionRequest(
 
 type LinkActionDetails = Pick<
   TerminalLinkActionRequest,
-  'destination' | 'copyValue' | 'kind' | 'primary' | 'alternate' | 'secondaryActions' | 'linkUrl'
+  | 'destination'
+  | 'copyValue'
+  | 'kind'
+  | 'primary'
+  | 'alternate'
+  | 'secondaryActions'
+  | 'linkUrl'
+  | 'pluginPrimaryKey'
 >
 
 export function requestTerminalLinkAction(

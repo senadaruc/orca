@@ -112,7 +112,8 @@ export function installTerminalPaneLinkHandling(context: PaneLinkContext): void 
       getSourceOwner: () => getHttpLinkSourceOwnerForPane(pane.id),
       requestOpenLinksInAppPreference,
       getLinkActionContext: () => getLinkActionContext(pane.id),
-      getActionDestinations: () => getHttpLinkActionDestinations(pane.id)
+      getActionDestinations: () => getHttpLinkActionDestinations(pane.id),
+      resolvePluginPrimaryLink: linkDeps.pluginPrimaryLinkResolverFor?.(pane.id)
     })
   )
   seedStartupSessionRestoredBanner(ptyStartup, pane.id, onShowSessionRestoredBanner)
@@ -186,7 +187,8 @@ export function installTerminalPaneLinkHandling(context: PaneLinkContext): void 
         sourceOwner: getHttpLinkSourceOwnerForPane(pane.id),
         requestOpenLinksInAppPreference,
         linkActionContext: getLinkActionContext(pane.id),
-        actionDestinations: getHttpLinkActionDestinations(pane.id)
+        actionDestinations: getHttpLinkActionDestinations(pane.id),
+        resolvePluginPrimaryLink: linkDeps.pluginPrimaryLinkResolverFor?.(pane.id)
       })
       if (handled) {
         pane.terminal.clearSelection()

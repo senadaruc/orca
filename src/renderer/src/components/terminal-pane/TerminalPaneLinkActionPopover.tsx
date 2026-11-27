@@ -1,8 +1,9 @@
+import { useMemo } from 'react'
 import { LinkActionPopover } from '@/components/link-actions/LinkActionPopover'
 import type { LinkActionGroup } from '@/components/link-actions/link-action-request'
 import { usePluginTerminalMenuGroups } from '@/store/plugin-menu-items'
 import type { TerminalPaneController } from './use-terminal-pane-controller'
-import { runPluginTerminalMenuItem } from './plugin-terminal-menu-run'
+import { createPluginTerminalLinkItemRunner } from './plugin-terminal-menu-run'
 import { pluginTerminalMenuLink } from '../../../../shared/plugins/contributions/plugin-terminal-menu-args'
 
 /** The terminal link menu, with plugins' `terminal/link` items after Orca's own entries. */
@@ -22,30 +23,43 @@ export function TerminalPaneLinkActionPopover({
     worktreeId
   } = controller
   const groups = usePluginTerminalMenuGroups('terminal/link')
+  const runItem = useMemo(
+    () =>
+      createPluginTerminalLinkItemRunner({
+        managerRef,
+        paneTransportsRef,
+        paneCwdRef,
+        cwd,
+        tabId,
+        worktreeId
+      }),
+    [managerRef, paneTransportsRef, paneCwdRef, cwd, tabId, worktreeId]
+  )
   const linkUrl = request?.kind === 'url' ? pluginTerminalMenuLink(request.linkUrl ?? null) : null
-  const pane =
-    linkUrl && groups.length > 0
-      ? managerRef.current?.getPanes().find((candidate) => candidate.id === request?.paneId)
-      : undefined
+  const paneId = request?.paneId
+  const hasPane =
+    groups.length > 0 &&
+    Boolean(managerRef.current?.getPanes().some((candidate) => candidate.id === paneId))
   const actionGroups: LinkActionGroup[] =
-    linkUrl && pane
-      ? groups.map((group) => ({
-          key: group.pluginKey,
-          label: group.pluginName,
-          actions: group.items.map((item) => ({
-            key: item.key,
-            label: item.title,
-            run: () =>
-              runPluginTerminalMenuItem(item, {
-                pane,
-                tabId,
-                worktreeId,
-                ptyId: paneTransportsRef.current.get(pane.id)?.getPtyId() ?? null,
-                cwd: paneCwdRef.current.get(pane.id)?.cwd || cwd || null,
-                linkUrl
-              })
-          }))
-        }))
+    linkUrl !== null && paneId !== undefined && hasPane
+      ? groups.flatMap((group) => {
+          // Why: the primary item already leads the menu; listing it again would repeat it.
+          const items = group.items.filter((item) => item.key !== request?.pluginPrimaryKey)
+          return items.length > 0
+            ? [
+                {
+                  key: group.pluginKey,
+                  label: group.pluginName,
+                  actions: items.map((item) => ({
+                    key: item.key,
+                    plugin: true,
+                    label: item.title,
+                    run: () => runItem(item, paneId, linkUrl)
+                  }))
+                }
+              ]
+            : []
+        })
       : []
 
   return (

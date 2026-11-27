@@ -1534,6 +1534,17 @@
             "selection",
             "link"
           ]
+        },
+        "primary": {
+          "description": "`reviewLink`: on a link to a GitLab merge request (`/<project>/-/merge_requests/<n>`) or a GitHub pull request (`/<owner>/<repo>/pull/<n>`), on any host, the item takes the place of Orca’s own first entry: it is listed first with the Cmd/Ctrl+click shortcut, a Cmd/Ctrl+click on the link runs it, and Shift+Cmd/Ctrl+click still opens the browser. On any other link it is an ordinary item. Only on `terminal/link`, one per plugin; when several plugins set it, the first in Orca’s plugin list takes the link and the others stay ordinary items.",
+          "x-orca-since": "1.4.253",
+          "examples": [
+            "reviewLink"
+          ],
+          "type": "string",
+          "enum": [
+            "reviewLink"
+          ]
         }
       },
       "required": [

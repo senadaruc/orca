@@ -187,7 +187,8 @@ export function createTerminalPaneManagerOptions(
         sourceOwner: activePane ? context.getHttpLinkSourceOwnerForPane(paneId) : { kind: 'local' },
         requestOpenLinksInAppPreference,
         linkActionContext: context.getLinkActionContext(paneId),
-        actionDestinations: context.getHttpLinkActionDestinations(paneId)
+        actionDestinations: context.getHttpLinkActionDestinations(paneId),
+        resolvePluginPrimaryLink: context.linkDeps.pluginPrimaryLinkResolverFor?.(paneId)
       })
     },
     resolveForgeReferenceTarget: createTerminalForgeReferenceTargetResolver(worktreeId),

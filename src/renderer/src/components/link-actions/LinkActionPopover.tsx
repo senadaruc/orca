@@ -24,12 +24,10 @@ type LinkActionPopoverProps<TRequest extends LinkActionRequest> = {
 function ActionRow({
   action,
   shortcut,
-  icon,
   onRun
 }: {
   action: LinkAction
   shortcut: 'primary' | 'alternate' | null
-  icon?: React.ReactNode
   onRun: () => void
 }): React.JSX.Element {
   const isMac = navigator.userAgent.includes('Mac')
@@ -49,7 +47,7 @@ function ActionRow({
       {action.external === true ? <ExternalLink className="size-3.5" /> : null}
       {action.external === false ? <Globe className="size-3.5" /> : null}
       {action.orcaView === true ? <MonitorUp className="size-3.5" /> : null}
-      {icon}
+      {action.plugin === true ? <Blocks className="size-3.5" /> : null}
       <span className="min-w-0 flex-1 truncate text-left" title={action.label}>
         {action.label}
       </span>
@@ -264,7 +262,6 @@ export function LinkActionPopover<TRequest extends LinkActionRequest>({
                   key={action.key}
                   action={action}
                   shortcut={null}
-                  icon={<Blocks className="size-3.5" />}
                   onRun={() => runAction(action)}
                 />
               ))}

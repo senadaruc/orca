@@ -57,6 +57,8 @@ export type HttpLinkAction = {
   external?: boolean
   /** Opens Orca's own view of the linked item rather than a browser. */
   orcaView?: boolean
+  /** Runs a plugin's command on the link. */
+  plugin?: boolean
   label: string
   run: () => void | Promise<void>
 }

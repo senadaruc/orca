@@ -287,6 +287,39 @@ describe('terminal link action routing', () => {
     expect(openUrl).toHaveBeenCalledWith(url)
   })
 
+  it('lets a plugin primary item replace Open in Orca for its link and its direct click', () => {
+    const url = 'https://gitlab.com/acme/app/-/merge_requests/2935'
+    const runPlugin = vi.fn()
+    const openInOrca = vi.fn(() => Promise.resolve(true))
+    const request = vi.fn<(shown: TerminalLinkActionRequest) => void>()
+    const deps = {
+      worktreeId: 'wt-1',
+      linkActionContext: actionContext(request),
+      actionDestinations: { primary: 'system', alternate: 'orca' } as const,
+      resolveReviewItem: () => openInOrca,
+      resolvePluginPrimaryLink: () => ({
+        key: 'acme.git/terminal/link/open',
+        plugin: true,
+        label: 'Open in Git Control',
+        run: runPlugin
+      })
+    }
+
+    handleTerminalHttpLink(url, plainEvent(), deps)
+    const shown = request.mock.calls[0][0]
+    expect(
+      [shown.primary, shown.alternate, ...(shown.secondaryActions ?? [])].map((a) => a?.label)
+    ).toEqual(['Open in Git Control', 'System Browser', 'Orca Browser'])
+    expect(shown.pluginPrimaryKey).toBe('acme.git/terminal/link/open')
+
+    handleTerminalHttpLink(url, { ...plainEvent(), metaKey: true }, deps)
+    expect(runPlugin).toHaveBeenCalledOnce()
+    handleTerminalHttpLink(url, { ...plainEvent(), metaKey: true, shiftKey: true }, deps)
+    expect(runPlugin).toHaveBeenCalledOnce()
+    expect(openUrl).toHaveBeenCalledWith(url)
+    expect(openInOrca).not.toHaveBeenCalled()
+  })
+
   it('falls back to the browser when Orca cannot open the review item', async () => {
     const url = 'https://gitlab.com/acme/app/-/issues/41'
     const request = vi.fn()

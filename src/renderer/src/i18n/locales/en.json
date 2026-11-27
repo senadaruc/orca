@@ -13693,7 +13693,8 @@
           "editorMayReplaceViewer": "May open {{value0}} instead of Orca’s viewer",
           "statusBar": "Status bar",
           "terminalMenu": "Terminal right-click menu",
-          "terminalLinkMenu": "Terminal link menu"
+          "terminalLinkMenu": "Terminal link menu",
+          "terminalLinkMenuReviewPrimary": "Terminal link menu · Primary action for merge request and pull request links"
         },
         "PluginCardAction": {
           "installed": "Installed",
