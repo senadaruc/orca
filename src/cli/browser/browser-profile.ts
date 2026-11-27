@@ -2,6 +2,7 @@ import type {
   BrowserProfileCreateResult,
   BrowserProfileDeleteResult,
   BrowserProfileListResult,
+  BrowserProfileSetDefaultResult,
   BrowserTabProfileCloneResult,
   BrowserTabProfileShowResult,
   BrowserTabSetProfileResult
@@ -63,6 +64,19 @@ export const BROWSER_PROFILE_HANDLERS: Record<string, CommandHandler> = {
       value.deleted
         ? `Deleted profile ${value.profileId}`
         : `Profile ${value.profileId} was not deleted`
+    )
+  },
+  'tab profile default': async ({ flags, client, json }) => {
+    const profileId = getRequiredStringFlag(flags, 'profile')
+    const hostId = getOptionalStringFlag(flags, 'for-host')
+    const result = await client.call<BrowserProfileSetDefaultResult>('browser.profileSetDefault', {
+      profileId,
+      ...(hostId ? { hostId } : {})
+    })
+    printResult(
+      result,
+      json,
+      (value) => `New tabs for ${value.hostId} use profile ${value.profileId ?? 'Default'}`
     )
   },
   'tab profile set': async ({ flags, client, cwd, json }) => {

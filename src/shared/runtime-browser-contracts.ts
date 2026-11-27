@@ -147,6 +147,8 @@ export type BrowserProfileListResult = {
 }
 export type BrowserProfileCreateResult = { profile: BrowserSessionProfile | null }
 export type BrowserProfileDeleteResult = { deleted: boolean; profileId: string }
+/** profileId null means the host uses the Default profile. */
+export type BrowserProfileSetDefaultResult = { hostId: string; profileId: string | null }
 export type BrowserDetectedProfileInfo = { name: string; directory: string }
 
 export type BrowserDetectedInfo = {

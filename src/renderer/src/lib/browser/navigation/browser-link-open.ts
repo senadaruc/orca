@@ -116,6 +116,7 @@ export async function openLocalBrowserLink(params: {
         browserRuntimeEnvironmentId: destination.browserRuntimeEnvironmentId,
         sessionProfileId: destination.sessionProfileId,
         sessionPartition: destination.sessionPartition,
+        ...(destination.browsesFromThisDevice ? { browsesFromThisDevice: true } : {}),
         activate: false,
         focusAddressBar: false,
         validateLinkPlacement: validate

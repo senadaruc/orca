@@ -37,6 +37,7 @@ export const browserWorkspaceSchema: z.ZodType<BrowserWorkspace> = z.object({
   sessionProfileId: z.string().nullable().optional(),
   // Preserve isolated storage across restarts even if the profile mirror is stale; tolerate pre-field sessions (#6923).
   sessionPartition: z.string().nullable().optional(),
+  browsesFromThisDevice: z.boolean().optional(),
   activePageId: z.string().nullable().optional(),
   pageIds: z.array(z.string()).optional(),
   url: z.string(),

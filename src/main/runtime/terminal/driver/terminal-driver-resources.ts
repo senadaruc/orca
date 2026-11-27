@@ -47,6 +47,7 @@ import { parseWorkspaceKey } from '../../../../shared/workspace-scope'
 import { getRepoIdFromWorktreeId } from '../../../../shared/worktree/id'
 import type { ServeBrowserPageState } from '../../serve-browser-tab-layout'
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../shared/layout-owner-switch'
+import { browserDefaultProfileSettings } from '../../browser/commands/browser-default-profile-settings'
 import type { LayoutCommand } from '../../../../shared/workspace-layout/workspace-layout-command-types'
 
 export abstract class OrcaRuntimeWithTerminalDrivers extends OrcaRuntimeWithFitOverrideListeners {
@@ -197,6 +198,7 @@ export abstract class OrcaRuntimeWithTerminalDrivers extends OrcaRuntimeWithFitO
         this.resolveBrowserNetworkExecutionHostForWorktree(worktree),
       getAuthoritativeWindow: () => this.getAuthoritativeWindow(),
       getAvailableAuthoritativeWindow: () => this.getAvailableAuthoritativeWindow(),
+      getBrowserDefaultProfiles: () => browserDefaultProfileSettings(this.store),
       getOffscreenBrowserBackend: () => this.offscreenBrowserBackend,
       markHeadlessBrowserSessionTabActive: this.markHeadlessBrowserSessionTabActive.bind(this),
       notifyHeadlessBrowserSessionTabsChanged: (worktreeId) =>

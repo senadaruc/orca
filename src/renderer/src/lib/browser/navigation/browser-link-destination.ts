@@ -27,6 +27,7 @@ export type BrowserLinkDestination = {
   profileHostId: ExecutionHostId
   sessionProfileId: string | null
   sessionPartition: string | null
+  browsesFromThisDevice?: boolean
   resource:
     | { kind: 'website'; url: string }
     | { kind: 'local-file'; url: string }
@@ -69,12 +70,7 @@ export function createBrowserLinkPageMatcher(
   state: AppState,
   destination: BrowserLinkDestination
 ): (workspace: BrowserWorkspace, page: BrowserPage) => boolean {
-  const matchesSession = createBrowserLinkSessionMatcher(
-    state,
-    destination.profileHostId,
-    destination.sessionProfileId,
-    destination.sessionPartition
-  )
+  const matchesSession = createBrowserLinkSessionMatcher(state, destination)
   const inferredRuntimeId =
     runtimeEnvironmentIdOrLocalUnlessTwin(state, destination.worktreeId) ?? null
   const resource = destination.resource

@@ -128,6 +128,9 @@ export const TabProfileClone = BrowserTarget.extend({
 
 export const ProfileDelete = z.object({ profileId: requiredString('Missing required --profile') })
 
+// hostId is the execution host whose workspaces get the profile; absent means this desktop.
+export const ProfileSetDefault = ProfileDelete.extend({ hostId: OptionalString })
+
 export const ProfileClearGoogleCookies = ProfileDelete.extend({
   executorRuntimeId: z.string().min(1)
 })

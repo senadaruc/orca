@@ -12,7 +12,7 @@ import {
   findWorkspace
 } from '../browser-page-records'
 import { getBrowserSessionProfileHostId } from './browser-host-state'
-import { resolveNewBrowserTabProfile } from './browser-new-tab-profile'
+import { browsesFromThisDevice, resolveNewBrowserTabProfile } from './browser-new-tab-profile'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { admitBrowserPageMount } from '@/components/browser-pane/host-guest/browser-page-mount-admission'
 import {
@@ -64,26 +64,31 @@ export function createBrowserTabActions(
         admitBrowserPageMount(page.id)
       }
       // Why: with no explicit profile, Settings decides, so the profile scope applies to every way a tab opens.
+      const profileHostId = getBrowserSessionProfileHostId(
+        get(),
+        worktreeId,
+        options?.browserRuntimeEnvironmentId
+      )
       const { sessionProfileId, sessionPartition } =
         options?.sessionProfileId !== undefined
           ? options
-          : resolveNewBrowserTabProfile(
-              get(),
-              worktreeId,
-              getBrowserSessionProfileHostId(
-                get(),
-                worktreeId,
-                options?.browserRuntimeEnvironmentId
-              )
-            )
-      const browserTab = buildWorkspaceFromPage(
-        workspaceId,
-        worktreeId,
-        page,
-        [page.id],
-        sessionProfileId,
-        sessionPartition
-      )
+          : resolveNewBrowserTabProfile(get(), worktreeId, profileHostId)
+      const fromThisDevice =
+        options?.browsesFromThisDevice ??
+        (options?.sessionProfileId === undefined &&
+          !options?.docLocation &&
+          browsesFromThisDevice(get(), worktreeId, profileHostId, page.url))
+      const browserTab = {
+        ...buildWorkspaceFromPage(
+          workspaceId,
+          worktreeId,
+          page,
+          [page.id],
+          sessionProfileId,
+          sessionPartition
+        ),
+        ...(fromThisDevice ? { browsesFromThisDevice: true } : {})
+      }
 
       const admitLinkPageMount = (): void => {
         if (

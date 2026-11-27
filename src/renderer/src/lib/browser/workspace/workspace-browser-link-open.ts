@@ -1,6 +1,7 @@
 import { focusOpenedBrowserLink } from '../navigation/browser-link-focus'
 import { createBrowserLinkHostMatcher } from '../navigation/browser-link-owner'
 import { resolveBrowserLinkSession } from '../navigation/browser-link-session'
+import { browsesFromThisDevice } from '@/store/slices/browser/browser-new-tab-profile'
 import { useAppStore } from '@/store/index'
 import type { AppState } from '@/store/types'
 import type { TabSplitTarget } from '@/store/slices/tabs/tabs-slice-contract'
@@ -62,6 +63,9 @@ export function workspaceBrowserLinkDestination(
     browserRuntimeEnvironmentId: runtimeId,
     profileHostId: sessionHostId,
     ...resolveBrowserLinkSession(state, request.workspaceId, sessionHostId),
+    ...(!runtimeId && browsesFromThisDevice(state, request.workspaceId, sessionHostId, request.url)
+      ? { browsesFromThisDevice: true }
+      : {}),
     resource: { kind: 'website', url: request.url }
   }
 }

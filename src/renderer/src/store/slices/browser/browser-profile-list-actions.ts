@@ -6,7 +6,11 @@ import type {
   BrowserProfileDeleteResult,
   BrowserProfileListResult
 } from '../../../../../shared/runtime-types'
-import { parseExecutionHostId, type ExecutionHostId } from '../../../../../shared/execution-host'
+import {
+  LOCAL_EXECUTION_HOST_ID,
+  parseExecutionHostId,
+  type ExecutionHostId
+} from '../../../../../shared/execution-host'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 import {
   getBrowserProfilesForHost,
@@ -37,15 +41,45 @@ export function createBrowserProfileListActions(
       )
     }
   }
+  // Why: a runtime host's pick may name one of this desktop's profiles (for pages this desktop
+  // renders); once that profile is deleted it must not be sent to the runtime as its own.
+  const forgetRuntimePicksOfDeletedDesktopProfiles = async (
+    deletedProfileIds: readonly string[]
+  ): Promise<void> => {
+    const picks = get().settings?.browserDefaultProfileIdByHostId ?? {}
+    for (const [hostId, saved] of Object.entries(picks)) {
+      const host = parseExecutionHostId(hostId)
+      if (host?.kind === 'runtime' && saved && deletedProfileIds.includes(saved)) {
+        await updateDefaultBrowserProfileForHost(get, host.id, (current) =>
+          current === saved ? null : current
+        )
+      }
+    }
+  }
   // Why: a real listing always has Default, so an empty one (a web client's local host) proves nothing.
   const landListing = async (
     hostId: ExecutionHostId,
     profiles: BrowserSessionProfile[]
   ): Promise<void> => {
+    const previousDesktopProfiles =
+      hostId === LOCAL_EXECUTION_HOST_ID
+        ? get().browserSessionProfilesByHostId[LOCAL_EXECUTION_HOST_ID]
+        : undefined
     set((s) => profileListByHostUpdate(s, profiles, hostId))
     if (profiles.length > 0) {
-      await forgetDefaultProfileUnless(hostId, (id) =>
-        profiles.some((profile) => profile.id === id)
+      const desktopProfiles = get().browserSessionProfilesByHostId[LOCAL_EXECUTION_HOST_ID]
+      await forgetDefaultProfileUnless(
+        hostId,
+        (id) =>
+          profiles.some((profile) => profile.id === id) ||
+          // An unloaded desktop list cannot prove the pick stale.
+          (parseExecutionHostId(hostId)?.kind === 'runtime' &&
+            (desktopProfiles?.some((profile) => profile.id === id) ?? true))
+      )
+      await forgetRuntimePicksOfDeletedDesktopProfiles(
+        (previousDesktopProfiles ?? [])
+          .filter((previous) => !profiles.some((profile) => profile.id === previous.id))
+          .map((previous) => previous.id)
       )
     }
   }
@@ -58,6 +92,9 @@ export function createBrowserProfileListActions(
       )
     )
     await forgetDefaultProfileUnless(hostId, (id) => id !== profileId)
+    if (hostId === LOCAL_EXECUTION_HOST_ID) {
+      await forgetRuntimePicksOfDeletedDesktopProfiles([profileId])
+    }
   }
   return {
     fetchBrowserSessionProfiles: async (requestedHostId) => {

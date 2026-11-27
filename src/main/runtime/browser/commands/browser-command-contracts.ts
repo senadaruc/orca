@@ -51,6 +51,11 @@ export type RuntimeBrowserCommandHost = {
   getRuntimeBrowserPageRegistry(): RuntimeBrowserPageRegistry
   getAuthoritativeWindow(): BrowserWindow
   getAvailableAuthoritativeWindow(): BrowserWindow | null
+  /** Saved per-host default browser profiles (`browserDefaultProfileIdByHostId`); null where nothing saves them. */
+  getBrowserDefaultProfiles?(): {
+    read(): Partial<Record<ExecutionHostId, string>>
+    write(next: Partial<Record<ExecutionHostId, string>>): void
+  } | null
   /** Headless offscreen backend, or null where unsupported. */
   getOffscreenBrowserBackend(): BrowserBackend | null
   // Update snapshot focus or paired clients snap back to a terminal.

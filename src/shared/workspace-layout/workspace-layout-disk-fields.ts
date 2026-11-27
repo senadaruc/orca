@@ -207,6 +207,7 @@ const BROWSER = {
   label: own('browserTab', 'label'),
   sessionProfileId: own('browserTab', 'sessionProfileId'),
   sessionPartition: own('browserTab', 'sessionPartition'),
+  browsesFromThisDevice: own('browserLive', 'browsesFromThisDevice'),
   pageIds: own('browserTab', 'pageIds'),
   createdAt: own('browserTab', 'createdAt'),
   activePageId: own('browserLive', 'activePageId'),

@@ -56,7 +56,9 @@ function verifiedRouteState(
 /** Mount only a proxy-verified partition; preparing/failed routes must never fall back to local egress. Unrouted access requires an explicit opt-out. */
 export function useSshWorkspaceBrowserRoute(
   worktreeId: string,
-  sessionProfileId: string | null
+  sessionProfileId: string | null,
+  /** The tab was created to browse from this device (BrowserWorkspace.browsesFromThisDevice). */
+  fromThisDevice = false
 ): {
   state: SshWorkspaceBrowserRouteState
   targetId: string | null
@@ -77,7 +79,8 @@ export function useSshWorkspaceBrowserRoute(
     environments
   )
   const sshTargetId = routeEligibility?.targetId ?? null
-  const targetId = routeEligibility?.eligible === true ? routeEligibility.targetId : null
+  const targetId =
+    !fromThisDevice && routeEligibility?.eligible === true ? routeEligibility.targetId : null
   const expectedSshTargetGeneration = routeEligibility?.expectedSshTargetGeneration
   const browserProfileId = sessionProfileId ?? 'default'
   const [attempt, setAttempt] = useState<{ count: number; skipProbe: boolean }>({

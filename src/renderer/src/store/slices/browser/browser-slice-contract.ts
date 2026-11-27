@@ -41,6 +41,7 @@ export type CreateBrowserTabOptions = {
   title?: string
   sessionProfileId?: string | null
   sessionPartition?: string | null
+  browsesFromThisDevice?: boolean
   // Place the new tab in a specific group (e.g. "Open Preview to the Side"); defaults to the worktree's active group.
   targetGroupId?: string
   /** Creates the tab in a new split group instead of targetGroupId. */

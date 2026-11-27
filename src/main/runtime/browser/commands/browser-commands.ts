@@ -12,6 +12,7 @@ import { RuntimeBrowserTabCreation } from '../tabs/browser-tab-creation'
 import { RuntimeBrowserTabClose } from '../tabs/browser-tab-close'
 import { RuntimeBrowserTabAccent } from '../tabs/browser-tab-accent'
 import { RuntimeBrowserProfiles } from './browser-profiles'
+import { RuntimeBrowserDefaultProfile } from './browser-default-profile'
 import { RuntimeBrowserScreencasts } from '../screencast/browser-screencasts'
 import { RuntimeBrowserDialogs } from './browser-dialogs'
 
@@ -93,6 +94,7 @@ export class RuntimeBrowserCommands {
   readonly browserProfileList: RuntimeBrowserProfiles['browserProfileList']
   readonly browserProfileCreate: RuntimeBrowserProfiles['browserProfileCreate']
   readonly browserProfileDelete: RuntimeBrowserProfiles['browserProfileDelete']
+  readonly browserProfileSetDefault: RuntimeBrowserDefaultProfile['browserProfileSetDefault']
   readonly browserScreencast: RuntimeBrowserScreencasts['browserScreencast']
   readonly browserDialogAccept: RuntimeBrowserDialogs['browserDialogAccept']
   readonly browserDialogDismiss: RuntimeBrowserDialogs['browserDialogDismiss']
@@ -116,6 +118,7 @@ export class RuntimeBrowserCommands {
     const close = new RuntimeBrowserTabClose(queries, host, targets)
     const accent = new RuntimeBrowserTabAccent(host, targets)
     const profiles = new RuntimeBrowserProfiles(host, targets, catalog)
+    const defaultProfile = new RuntimeBrowserDefaultProfile(host)
     const screencasts = new RuntimeBrowserScreencasts(host, targets, catalog)
     const dialogs = new RuntimeBrowserDialogs(targets)
     this.browserProfileDetectBrowsers = profiles.browserProfileDetectBrowsers.bind(profiles)
@@ -201,6 +204,7 @@ export class RuntimeBrowserCommands {
     this.browserProfileList = profiles.browserProfileList.bind(profiles)
     this.browserProfileCreate = profiles.browserProfileCreate.bind(profiles)
     this.browserProfileDelete = profiles.browserProfileDelete.bind(profiles)
+    this.browserProfileSetDefault = defaultProfile.browserProfileSetDefault.bind(defaultProfile)
     this.browserScreencast = screencasts.browserScreencast.bind(screencasts)
     this.browserDialogAccept = dialogs.browserDialogAccept.bind(dialogs)
     this.browserDialogDismiss = dialogs.browserDialogDismiss.bind(dialogs)

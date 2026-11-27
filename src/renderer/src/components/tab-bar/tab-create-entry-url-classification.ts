@@ -1,6 +1,7 @@
 import { translate } from '@/i18n/i18n'
 import { parse as parseDomain } from 'tldts'
 import { classifySchemeLessLocalDevAddress } from '../../../../shared/browser-url'
+import { isPrivateIpv4Host } from '../../../../shared/browser-public-url'
 
 const HOST_FILE_EXTENSIONS = new Set([
   'css',
@@ -94,23 +95,6 @@ function splitHostCandidate(
   return { host, port }
 }
 
-// Prefer HTTP for private development addresses; public IPs need HTTPS because HSTS cannot protect them.
-function isPrivateIpv4(host: string): boolean {
-  if (!IPV4_PATTERN.test(host)) {
-    return false
-  }
-  const [first = 0, second = 0] = host.split('.').map(Number)
-  return (
-    first === 0 ||
-    first === 10 ||
-    first === 127 ||
-    (first === 100 && second >= 64 && second <= 127) || // CGNAT, incl. Tailscale
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 169 && second === 254) ||
-    (first === 192 && second === 168)
-  )
-}
-
 function hasSourceExtensionBeforeColon(query: string): boolean {
   const colonIndex = query.indexOf(':')
   if (colonIndex === -1) {
@@ -162,8 +146,9 @@ export function classifyHostUrl(
     return null
   }
   try {
+    // Prefer HTTP for private development addresses; public IPs need HTTPS because HSTS cannot protect them.
     const scheme =
-      candidate.host.toLowerCase() === 'localhost' || isPrivateIpv4(candidate.host)
+      candidate.host.toLowerCase() === 'localhost' || isPrivateIpv4Host(candidate.host)
         ? 'http'
         : 'https'
     const url = new URL(`${scheme}://${query}`)

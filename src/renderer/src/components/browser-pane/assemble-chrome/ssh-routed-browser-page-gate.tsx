@@ -13,18 +13,22 @@ import {
 export function SshRoutedBrowserPageGate({
   worktreeId,
   sessionProfileId,
+  fromThisDevice,
   pageIds,
   children
 }: {
   worktreeId: string
   sessionProfileId: string | null
+  /** The tab browses from this device, never through the tunnel. */
+  fromThisDevice: boolean
   /** Pages this gate guards; their guests are destroyed whenever they could browse off the verified route. */
   pageIds: readonly string[]
   children: (routedPartition: string | null) => React.JSX.Element
 }): React.JSX.Element {
   const { state, retry, tryWithoutProbe, browseFromThisDevice } = useSshWorkspaceBrowserRoute(
     worktreeId,
-    sessionProfileId
+    sessionProfileId,
+    fromThisDevice
   )
   const unrouted = state.kind === 'unrouted'
   const routedPartition = state.kind === 'ready' ? state.partition : null

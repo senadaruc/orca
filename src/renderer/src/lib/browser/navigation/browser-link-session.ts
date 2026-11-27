@@ -1,12 +1,11 @@
 import type { AppState } from '@/store/types'
 import type { BrowserWorkspace } from '../../../../../shared/browser-workspace-types'
+import type { BrowserLinkDestination } from './browser-link-destination'
 import type { ExecutionHostId } from '../../../../../shared/execution-host'
 import { LOCAL_EXECUTION_HOST_ID, parseExecutionHostId } from '../../../../../shared/execution-host'
 import { ORCA_BROWSER_PARTITION } from '../../../../../shared/constants'
 import { getOrcaProfileBrowserDefaultPartition } from '../../../../../shared/orca-profiles'
 import { resolveNewBrowserTabProfile } from '@/store/slices/browser/browser-new-tab-profile'
-import { getDefaultBrowserProfileForHost } from '@/store/slices/browser/browser-host-state'
-import { getManagedBrowserProfileOwner } from '../../../../../shared/browser-profile-scope'
 
 function createPartitionResolver(
   state: AppState,
@@ -38,14 +37,7 @@ export function resolveBrowserLinkSession(
   worktreeId: string,
   hostId: ExecutionHostId
 ): { sessionProfileId: string | null; sessionPartition: string | null } {
-  const hostKind = parseExecutionHostId(hostId)?.kind
-  const owner =
-    hostKind === 'local' || hostKind === 'ssh'
-      ? getManagedBrowserProfileOwner(state.settings?.browserProfileScope, worktreeId)
-      : null
-  const profile = owner
-    ? resolveNewBrowserTabProfile(state, worktreeId, hostId)
-    : { sessionProfileId: getDefaultBrowserProfileForHost(state, hostId) }
+  const profile = resolveNewBrowserTabProfile(state, worktreeId, hostId)
   return {
     sessionProfileId: profile.sessionProfileId,
     sessionPartition: createPartitionResolver(state, hostId)(
@@ -57,10 +49,15 @@ export function resolveBrowserLinkSession(
 
 export function createBrowserLinkSessionMatcher(
   state: AppState,
-  hostId: ExecutionHostId,
-  profileId: string | null,
-  explicitPartition: string | null
+  destination: Pick<
+    BrowserLinkDestination,
+    'profileHostId' | 'sessionProfileId' | 'sessionPartition' | 'browsesFromThisDevice'
+  >
 ): (workspace: BrowserWorkspace) => boolean {
+  const hostId = destination.profileHostId
+  const profileId = destination.sessionProfileId
+  const explicitPartition = destination.sessionPartition
+  const fromThisDevice = destination.browsesFromThisDevice === true
   const partitionFor = createPartitionResolver(state, hostId)
   const expectedPartition = partitionFor(profileId, explicitPartition)
   // The verified SSH route derives a partition from this target and profile even before its list loads.
@@ -75,6 +72,8 @@ export function createBrowserLinkSessionMatcher(
     const matches =
       workspace.sessionProfileId !== undefined &&
       workspace.sessionProfileId === profileId &&
+      // One profile keeps separate cookie jars inside and outside the workspace's SSH tunnel.
+      (workspace.browsesFromThisDevice === true) === fromThisDevice &&
       ((expectedPartition !== null &&
         partitionFor(workspace.sessionProfileId, workspace.sessionPartition) ===
           expectedPartition) ||

@@ -4,6 +4,7 @@ import {
   ProfileDelete,
   ProfileClearGoogleCookies,
   ProfileImportFromBrowser,
+  ProfileSetDefault,
   TabProfileClone,
   TabSetProfile,
   TabShow
@@ -45,6 +46,12 @@ export const BROWSER_PROFILE_METHODS = [
     permission: 'workspace',
     params: ProfileDelete,
     handler: async (params, { runtime }) => runtime.browserProfileDelete(params)
+  }),
+  defineMethod({
+    name: 'browser.profileSetDefault',
+    permission: 'workspace',
+    params: ProfileSetDefault,
+    handler: async (params, { runtime }) => runtime.browserProfileSetDefault(params)
   }),
   defineMethod({
     name: 'browser.profileDetectBrowsers',

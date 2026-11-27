@@ -5,6 +5,10 @@ import '../../../../shared/execution-host'
 import { emitBrowserCookieImportToast } from '@/lib/browser/cookies/browser-cookie-import-toast'
 import { getDefaultBrowserProfileForHost } from './browser/browser-host-state'
 import {
+  browsesFromThisDevice,
+  resolveNewBrowserTabProfile
+} from './browser/browser-new-tab-profile'
+import {
   createBrowserMockApi,
   createTestStore,
   resetBrowserRuntimeMocks,
@@ -218,5 +222,55 @@ describe('createBrowserSlice runtime guard', () => {
     await olderFetch
 
     expect(store.getState().browserSessionProfilesByHostId.local).toEqual([listed('default')])
+  })
+
+  it("applies a runtime host's pick of a desktop profile only to pages this desktop renders", async () => {
+    const store = createTestStore()
+    const listed = (id: string) => ({
+      id,
+      scope: id === 'default' ? ('default' as const) : ('isolated' as const),
+      partition: `persist:${id}`,
+      label: id,
+      source: null
+    })
+    mockApi.browser.sessionListProfiles.mockResolvedValueOnce([listed('default'), listed('acct')])
+    await store.getState().fetchBrowserSessionProfiles('local')
+    store.setState({
+      repos: [
+        {
+          id: 'repo-1',
+          path: '/repo',
+          displayName: 'repo',
+          badgeColor: '#000',
+          addedAt: 1,
+          executionHostId: 'runtime:env-1'
+        }
+      ],
+      settings: {
+        ...store.getState().settings!,
+        browserDefaultProfileIdByHostId: { 'runtime:env-1': 'acct' }
+      }
+    })
+    runtimeEnvironmentCall.mockResolvedValueOnce({
+      id: 'rpc-remote',
+      ok: true,
+      result: { profiles: [listed('default')] },
+      _meta: { runtimeId: 'runtime-remote' }
+    })
+
+    await store.getState().fetchBrowserSessionProfiles('runtime:env-1')
+
+    expect(getDefaultBrowserProfileForHost(store.getState(), 'runtime:env-1')).toBe('acct')
+    expect(resolveNewBrowserTabProfile(store.getState(), 'repo-1::/wt', 'local')).toEqual({
+      sessionProfileId: 'acct'
+    })
+    expect(resolveNewBrowserTabProfile(store.getState(), 'repo-1::/wt', 'runtime:env-1')).toEqual({
+      sessionProfileId: null
+    })
+    // Public pages skip the SSH tunnel to keep the profile's own cookies; private ones need the host.
+    const fromThisDevice = (url: string): boolean =>
+      browsesFromThisDevice(store.getState(), 'repo-1::/wt', 'local', url)
+    expect(fromThisDevice('https://claude.ai/new')).toBe(true)
+    expect(fromThisDevice('http://localhost:3000/')).toBe(false)
   })
 })

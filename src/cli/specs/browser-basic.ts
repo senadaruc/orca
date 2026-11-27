@@ -252,6 +252,13 @@ export const BROWSER_BASIC_COMMAND_SPECS: CommandSpec[] = withBrowserPageTarget(
     allowedFlags: [...GLOBAL_FLAGS, 'profile']
   },
   {
+    path: ['tab', 'profile', 'default'],
+    summary: "Set the browser profile new tabs use for an execution host's workspaces",
+    usage:
+      'orca tab profile default --profile <id|default> [--for-host <local|runtime:<environmentId>>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'profile', 'for-host']
+  },
+  {
     path: ['tab', 'profile', 'set'],
     summary: 'Switch a browser tab to a different browser profile',
     usage: 'orca tab profile set (--page <id> | --worktree <selector>) --profile <id> [--json]',

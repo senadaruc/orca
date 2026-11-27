@@ -167,6 +167,7 @@ export default function BrowserPane({
         <SshRoutedBrowserPageGate
           worktreeId={browserTab.worktreeId}
           sessionProfileId={browserTab.sessionProfileId ?? null}
+          fromThisDevice={browserTab.browsesFromThisDevice === true}
           pageIds={localBrowserPageIds}
         >
           {(routedPartition) => (

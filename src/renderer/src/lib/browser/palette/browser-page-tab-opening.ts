@@ -32,7 +32,8 @@ export function openUrlInTabBesideBrowserPage(args: {
     ...(sourceTab
       ? {
           sessionProfileId: sourceTab.sessionProfileId,
-          sessionPartition: sourceTab.sessionPartition
+          sessionPartition: sourceTab.sessionPartition,
+          ...(sourceTab.browsesFromThisDevice ? { browsesFromThisDevice: true } : {})
         }
       : {})
   })

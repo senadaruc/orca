@@ -120,6 +120,9 @@ export type BrowserWorkspace = {
   sessionProfileId?: string | null
   // Persist main-resolved runtime profile partitions to retain isolated storage when renderer mirrors are stale.
   sessionPartition?: string | null
+  /** Browses from this device on its profile's own partition although its workspace's pages are
+   *  otherwise tunnelled through the workspace's SSH host; fixed when the tab is created. */
+  browsesFromThisDevice?: boolean
   activePageId?: string | null
   pageIds?: string[]
   // Mirror active-page title/URL/loading into the outer workspace entry for existing tab-strip consumers.
