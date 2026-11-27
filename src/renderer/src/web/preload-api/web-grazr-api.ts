@@ -46,6 +46,16 @@ export function createGrazrApi(): PreloadApi['grazr'] {
     syncApply: rejectDesktopOnly,
     syncSetIncluded: rejectDesktopOnly,
     syncKick: () => Promise.resolve(),
-    onSyncStateChanged: () => () => {}
+    onSyncStateChanged: () => () => {},
+    poolGet: () =>
+      Promise.resolve({
+        organizations: [],
+        hosts: [],
+        totals: { grantUsd: 0, remainingUsd: 0, uncertain: false }
+      }),
+    poolSet: rejectDesktopOnly,
+    poolRemove: rejectDesktopOnly,
+    poolSendKeys: rejectDesktopOnly,
+    poolCliInstall: rejectDesktopOnly
   }
 }

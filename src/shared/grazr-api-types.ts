@@ -1,4 +1,6 @@
 import type { GrazrHostRef } from './grazr-host'
+import type { GrazrPoolField, GrazrPoolKeyStore } from './grazr-pool-fields'
+import type { GrazrPoolView } from './grazr-pool-view'
 import type { GrazrStatusReport } from './grazr-status-report'
 import type { GrazrSyncSnapshot } from './grazr-sync-types'
 
@@ -24,6 +26,9 @@ export type GrazrActionResult =
   | { ok: true; message: string }
   | { ok: false; message: string; foreignOwner?: boolean }
 
+/** account: `enrol`; organization: `org add`, which reads the API key hidden in the terminal. */
+export type GrazrTerminalPurpose = 'account' | 'organization'
+
 export type GrazrNotice = {
   ts: string
   title: string
@@ -40,7 +45,11 @@ export type GrazrApi = {
   install(host: GrazrHostRef, force: boolean): Promise<GrazrActionResult>
   uninstall(host: GrazrHostRef): Promise<GrazrActionResult>
   deploy(host: GrazrHostRef): Promise<GrazrActionResult>
-  enrolCommand(host: GrazrHostRef): Promise<{ command: string } | { error: string }>
+  /** The line a terminal tab runs on that host: an account's enrolment, or `org add`. */
+  enrolCommand(
+    host: GrazrHostRef,
+    purpose?: GrazrTerminalPurpose
+  ): Promise<{ command: string } | { error: string }>
   drainNotices(host: GrazrHostRef): Promise<GrazrNotice[]>
 }
 
@@ -53,4 +62,85 @@ export type GrazrSyncApi = {
   /** One round now, after an action that may have changed a host. */
   syncKick(): Promise<void>
   onSyncStateChanged(callback: (snapshot: GrazrSyncSnapshot) => void): () => void
+}
+
+export type GrazrPoolSetRequest = {
+  host: GrazrHostRef
+  /** That host's label for the organization. */
+  label: string
+  field: GrazrPoolField
+  value: string
+}
+
+/** One host by its own label, or every host that has the organization (GrazrPoolOrganizationView.key). */
+export type GrazrPoolRemoveRequest =
+  | { scope: 'host'; host: GrazrHostRef; label: string }
+  | { scope: 'all'; organizationKey: string }
+
+export type GrazrPoolHostActionResult = {
+  host: GrazrHostRef
+  hostLabel: string
+  label: string
+  result: GrazrActionResult
+}
+
+export type GrazrPoolSendKeysRequest = {
+  fromHost: GrazrHostRef
+  toHosts: GrazrHostRef[]
+  /** The source host's labels. */
+  labels: string[] | 'all'
+  /** Where the targets keep the keys; the engine's own store when left out. */
+  store?: GrazrPoolKeyStore
+}
+
+/** engine-too-old: the host's engine predates the pool. keychain-locked: the keychain would not
+ *  take the key (usual over ssh), so the file store is the way. no-keychain: --store keychain on a
+ *  host without one. not-sent: the source exported nothing, so this target got nothing. */
+export type GrazrPoolTransferFailureReason =
+  | 'engine-too-old'
+  | 'keychain-locked'
+  | 'no-keychain'
+  | 'no-ssh-access'
+  | 'unsupported-platform'
+  | 'not-deployed'
+  | 'unreachable'
+  | 'refused'
+  | 'not-sent'
+
+export type GrazrPoolTransferFailure = {
+  ok: false
+  reason: GrazrPoolTransferFailureReason
+  message: string
+}
+
+export type GrazrPoolImportedOrganization = {
+  label: string
+  id: string
+  result: 'created' | 'updated' | 'unchanged' | 'skipped'
+  keyReplaced: boolean
+  renamedFrom: string | null
+  notes: string[]
+}
+
+export type GrazrPoolTargetResult = {
+  host: GrazrHostRef
+  hostLabel: string
+  outcome: { ok: true; organizations: GrazrPoolImportedOrganization[] } | GrazrPoolTransferFailure
+}
+
+/** Never carries a key: the engines' replies, parsed, and their refusals with keys redacted. */
+export type GrazrPoolSendKeysResult = {
+  /** notes: what the source left out, such as an organization whose key is not on it. */
+  source: { ok: true; notes: string[] } | GrazrPoolTransferFailure
+  targets: GrazrPoolTargetResult[]
+}
+
+/** The API credit pool across every host, kept by the main process. */
+export type GrazrPoolApi = {
+  poolGet(): Promise<GrazrPoolView>
+  poolSet(request: GrazrPoolSetRequest): Promise<GrazrActionResult>
+  poolRemove(request: GrazrPoolRemoveRequest): Promise<GrazrPoolHostActionResult[]>
+  poolSendKeys(request: GrazrPoolSendKeysRequest): Promise<GrazrPoolSendKeysResult>
+  /** Installs the `grazr` command on that host, for `grazr run`. */
+  poolCliInstall(host: GrazrHostRef): Promise<GrazrActionResult>
 }

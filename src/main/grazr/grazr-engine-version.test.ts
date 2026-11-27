@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { isEngineVersionOlder } from './grazr-engine-version'
+import { isEngineVersionOlder, supportsPool } from './grazr-engine-version'
+
+describe('supportsPool', () => {
+  it('starts at fork 19 of 0.4.7 and holds for any later base', () => {
+    expect(supportsPool('0.4.7+fork.18')).toBe(false)
+    expect(supportsPool('0.4.7+fork.19')).toBe(true)
+    expect(supportsPool('0.4.8')).toBe(true)
+    expect(supportsPool('0.4.7')).toBe(false)
+    expect(supportsPool(null)).toBe(false)
+  })
+})
 
 describe('isEngineVersionOlder', () => {
   it('compares the fork number after an equal base version', () => {

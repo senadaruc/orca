@@ -1,5 +1,11 @@
 import { ipcRenderer } from 'electron'
 import type { PreloadApi } from '../api-types'
+import type {
+  GrazrPoolRemoveRequest,
+  GrazrPoolSendKeysRequest,
+  GrazrPoolSetRequest,
+  GrazrTerminalPurpose
+} from '../../shared/grazr-api-types'
 import type { GrazrHostRef } from '../../shared/grazr-host'
 import {
   GRAZR_SYNC_STATE_CHANGED_CHANNEL,
@@ -18,7 +24,8 @@ export const grazrApi = {
     ipcRenderer.invoke('grazr:install', { host, force }),
   uninstall: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:uninstall', { host }),
   deploy: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:deploy', { host }),
-  enrolCommand: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:enrolCommand', { host }),
+  enrolCommand: (host: GrazrHostRef, purpose?: GrazrTerminalPurpose) =>
+    ipcRenderer.invoke('grazr:enrolCommand', { host, purpose }),
   drainNotices: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:drainNotices', { host }),
   syncState: () => ipcRenderer.invoke('grazr:syncState'),
   syncSetEnabled: (enabled: boolean) => ipcRenderer.invoke('grazr:syncSetEnabled', { enabled }),
@@ -26,6 +33,12 @@ export const grazrApi = {
   syncSetIncluded: (deviceKey: string, included: boolean) =>
     ipcRenderer.invoke('grazr:syncSetIncluded', { deviceKey, included }),
   syncKick: () => ipcRenderer.invoke('grazr:syncKick'),
+  poolGet: () => ipcRenderer.invoke('grazr:pool:get'),
+  poolSet: (request: GrazrPoolSetRequest) => ipcRenderer.invoke('grazr:pool:set', request),
+  poolRemove: (request: GrazrPoolRemoveRequest) => ipcRenderer.invoke('grazr:pool:remove', request),
+  poolSendKeys: (request: GrazrPoolSendKeysRequest) =>
+    ipcRenderer.invoke('grazr:pool:sendKeys', request),
+  poolCliInstall: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:pool:cliInstall', { host }),
   onSyncStateChanged: (callback: (snapshot: GrazrSyncSnapshot) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: GrazrSyncSnapshot): void =>
       callback(snapshot)

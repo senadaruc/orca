@@ -1,6 +1,123 @@
 import { describe, expect, it } from 'vitest'
 import { grazrPlanLabel, parseGrazrStatusReport } from './grazr-status-report'
 
+// `status --json` of a 0.4.7+fork.19 engine in a throwaway state dir: two organizations imported
+// with --store file, one corrected by hand and marked empty.
+const ENGINE_POOL_REPORT = {
+  pool: {
+    cli_installed: false,
+    host_id: 'b1996aac6d23ab6a',
+    organizations: [
+      {
+        account_id: null,
+        account_name: null,
+        auto_reload_attested_at: '2026-11-20T09:00:00Z',
+        cycle_start: '2026-11-14',
+        empty_reason: null,
+        empty_until: null,
+        fingerprint: '8c06b9f0',
+        grant_usd: 200,
+        id: '0123456789abcdef',
+        key: {
+          fingerprint: '8c06b9f0',
+          present: true,
+          store: 'file',
+          stored_at: '2026-11-27T22:51:04.292510Z'
+        },
+        label: 'home',
+        last_run_at: null,
+        merge: {
+          adjust_usd: 0,
+          empty_reason: null,
+          empty_until: null,
+          fingerprint: '8c06b9f0',
+          grant_usd: 200,
+          organization_id: 'org-home-1',
+          reconciled_at: null,
+          renews_day: 14,
+          settings_updated_at: '2026-11-20T09:00:00Z',
+          spent: {
+            '2026-11-14': {
+              otherhost01: 12.5
+            }
+          },
+          unknown_runs_by_host: {
+            '2026-11-14': {
+              otherhost01: 1
+            }
+          }
+        },
+        organization_id: 'org-home-1',
+        reconciled_at: null,
+        remaining_usd: 187.5,
+        renews_at: '2026-12-14',
+        renews_day: 14,
+        reserve_usd: 10,
+        settings_updated_at: '2026-11-20T09:00:00Z',
+        spent_by_host: {
+          otherhost01: 12.5
+        },
+        spent_usd: 12.5,
+        state: 'ready',
+        unknown_runs: 1,
+        unknown_runs_by_host: {
+          otherhost01: 1
+        },
+        updated_at: '2026-11-27T22:51:04.292510Z'
+      },
+      {
+        account_id: null,
+        account_name: null,
+        auto_reload_attested_at: null,
+        cycle_start: '2026-11-01',
+        empty_reason: 'marked by hand',
+        empty_until: '2026-12-01T00:00:00Z',
+        fingerprint: '2b822d5a',
+        grant_usd: 100,
+        id: 'fedcba9876543210',
+        key: {
+          fingerprint: '2b822d5a',
+          present: true,
+          store: 'file',
+          stored_at: '2026-11-27T22:51:04.292510Z'
+        },
+        label: 'work',
+        last_run_at: null,
+        merge: {
+          adjust_usd: -57.9,
+          empty_reason: 'marked by hand',
+          empty_until: '2026-12-01T00:00:00Z',
+          fingerprint: '2b822d5a',
+          grant_usd: 100,
+          organization_id: null,
+          reconciled_at: '2026-11-27T22:51:04.294413Z',
+          renews_day: 1,
+          settings_updated_at: null,
+          spent: {},
+          unknown_runs_by_host: {}
+        },
+        organization_id: null,
+        reconciled_at: '2026-11-27T22:51:04.294413Z',
+        remaining_usd: 42.1,
+        renews_at: '2026-12-01',
+        renews_day: 1,
+        reserve_usd: 5,
+        settings_updated_at: null,
+        spent_by_host: {},
+        spent_usd: 0,
+        state: 'empty',
+        unknown_runs: 0,
+        unknown_runs_by_host: {},
+        updated_at: '2026-11-27T22:51:04.295640Z'
+      }
+    ],
+    total_grant_usd: 300,
+    total_remaining_usd: 229.6,
+    usable_here_usd: 177.5
+  },
+  version: '0.4.7+fork.19'
+}
+
 describe('parseGrazrStatusReport', () => {
   it('returns null when the text is not a JSON object', () => {
     expect(parseGrazrStatusReport('')).toBeNull()
@@ -19,8 +136,25 @@ describe('parseGrazrStatusReport', () => {
       accounts: [],
       order: [],
       changed_at: null,
-      settings: { enabled: false, model_limits: false, thresholds: { session: 0, weekly: 0 } }
+      settings: { enabled: false, model_limits: false, thresholds: { session: 0, weekly: 0 } },
+      pool: null
     })
+  })
+
+  it('reads the credit pool exactly as the engine reports it, ignoring fields it does not know', () => {
+    const report = parseGrazrStatusReport(JSON.stringify(ENGINE_POOL_REPORT))
+    expect(report?.pool).toEqual(ENGINE_POOL_REPORT.pool)
+    const [home, work] = ENGINE_POOL_REPORT.pool.organizations
+    const withExtras = {
+      pool: {
+        ...ENGINE_POOL_REPORT.pool,
+        future_total: 1,
+        organizations: [{ ...home, future_field: 'x' }, work]
+      }
+    }
+    expect(parseGrazrStatusReport(JSON.stringify(withExtras))?.pool).toEqual(
+      ENGINE_POOL_REPORT.pool
+    )
   })
 
   it("reads Claude Code's unused-reset note per account, null when the engine sends none", () => {

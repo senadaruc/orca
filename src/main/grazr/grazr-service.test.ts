@@ -21,6 +21,12 @@ const STATUS_JSON = JSON.stringify({ version: '1.4.0', installed: true, accounts
 
 type Call = { verb: GrazrVerb; args: readonly string[] }
 
+// The piped runs the pool uses, which these tests do not reach.
+const NO_PIPED_RUNS: Pick<GrazrEngineRunner, 'runWithInput' | 'exportKeys'> = {
+  runWithInput: () => Promise.reject(new Error('piped runs are not scripted in this test')),
+  exportKeys: () => Promise.reject(new Error('piped runs are not scripted in this test'))
+}
+
 // Answers every local call with the scripted result and records the verb and arguments.
 function scriptedRunner(
   result: Partial<GrazrRunResult>,
@@ -37,7 +43,8 @@ function scriptedRunner(
     },
     runSsh() {
       return Promise.reject(new Error('ssh is not scripted in this test'))
-    }
+    },
+    ...NO_PIPED_RUNS
   }
 }
 
@@ -234,7 +241,8 @@ describe('createGrazrService timeouts', () => {
         timeouts[verb] = timeoutMs
         return { ...OK, stdout: '' }
       },
-      runSsh: () => Promise.reject(new Error('not scripted'))
+      runSsh: () => Promise.reject(new Error('not scripted')),
+      ...NO_PIPED_RUNS
     }
     const grazr = service(runner)
     await grazr.status(LOCAL)
@@ -265,7 +273,8 @@ describe('createGrazrService SSH hosts', () => {
       async runSsh(conn) {
         seen.push(conn)
         return { ...OK, stdout: STATUS_JSON }
-      }
+      },
+      ...NO_PIPED_RUNS
     }
     const grazr = service(runner, {
       resolve: () => SSH_RESOLVED,
@@ -346,7 +355,8 @@ describe('createGrazrService SSH hosts', () => {
       let uploadSignal: AbortSignal | undefined
       const runner: GrazrEngineRunner = {
         runLocal: () => Promise.reject(new Error('local is not scripted')),
-        runSsh: () => Promise.resolve({ ...OK, stdout: STATUS_JSON })
+        runSsh: () => Promise.resolve({ ...OK, stdout: STATUS_JSON }),
+        ...NO_PIPED_RUNS
       }
       const grazr = service(runner, {
         resolve: () => SSH_RESOLVED,

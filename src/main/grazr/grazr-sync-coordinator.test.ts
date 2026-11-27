@@ -37,7 +37,8 @@ function reportOf(host: FakeHost): GrazrStatusReport {
     })),
     order: host.order,
     changed_at: host.changedAt,
-    settings: { enabled: true, model_limits: false, thresholds: { session: 20, weekly: 20 } }
+    settings: { enabled: true, model_limits: false, thresholds: { session: 20, weekly: 20 } },
+    pool: null
   }
 }
 

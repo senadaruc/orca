@@ -44,6 +44,14 @@ export function isEngineVersionOlder(installed: string, bundled: string): boolea
   return compareEngineVersions(parsedInstalled, parsedBundled) < 0
 }
 
+const FIRST_POOL_ENGINE: EngineVersion = { base: [0, 4, 7], fork: 19 }
+
+/** The credit pool (`pool` in status, the `org` verbs) arrived in 0.4.7+fork.19. */
+export function supportsPool(version: string | null): boolean {
+  const parsed = version === null ? null : parseEngineVersion(version)
+  return parsed !== null && compareEngineVersions(parsed, FIRST_POOL_ENGINE) >= 0
+}
+
 // Why: only a reachable host with a reported version can be known to be behind the bundled engine.
 export function isEngineOutdated(
   outcome: GrazrHostOutcome,

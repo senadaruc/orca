@@ -4,8 +4,14 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import { z } from 'zod'
-import type { GrazrApi } from '../../shared/grazr-api-types'
-import { GrazrHostRefSchema } from '../../shared/grazr-host'
+import type { GrazrApi, GrazrPoolApi } from '../../shared/grazr-api-types'
+import { grazrHostKey, GrazrHostRefSchema } from '../../shared/grazr-host'
+import {
+  GRAZR_POOL_FIELDS,
+  GRAZR_POOL_KEY_STORES,
+  GrazrPoolLabelSchema,
+  GrazrPoolSettingSchema
+} from '../../shared/grazr-pool-fields'
 import {
   GRAZR_SYNC_STATE_CHANGED_CHANNEL,
   type GrazrSyncSnapshot
@@ -18,7 +24,9 @@ import { getRuntimeDesktopSurface } from '../runtime/runtime-desktop-surface'
 import { createGrazrEngineRunner } from '../grazr/grazr-engine-runner'
 import { readGrazrEngineVersion, resolveGrazrEngineRoot } from '../grazr/grazr-engine-resources'
 import { resolveGrazrHost } from '../grazr/grazr-host-resolver'
-import { createGrazrService } from '../grazr/grazr-service'
+import { createGrazrPoolApi } from '../grazr/grazr-pool-api'
+import { GrazrPoolCoordinator } from '../grazr/grazr-pool-coordinator'
+import { createGrazrService, type GrazrService } from '../grazr/grazr-service'
 import { execCommand } from '../ssh/remote-exec/remote-exec-command'
 import {
   getSshConnectionManager,
@@ -31,6 +39,44 @@ const SwapArgs = HostArgs.extend({ name: z.string().min(1).optional() }).strict(
 const SetEnabledArgs = HostArgs.extend({ enabled: z.boolean() }).strict()
 const InstallArgs = HostArgs.extend({ force: z.boolean() }).strict()
 const SetAccountsArgs = HostArgs.extend({ names: z.array(z.string().min(1)) }).strict()
+const EnrolCommandArgs = HostArgs.extend({
+  purpose: z.enum(['account', 'organization']).optional()
+}).strict()
+const PoolSetArgs = z
+  .object({
+    host: GrazrHostRefSchema,
+    label: GrazrPoolLabelSchema,
+    field: z.enum(GRAZR_POOL_FIELDS),
+    value: z.string().max(200)
+  })
+  .strict()
+  .refine(
+    (args) => GrazrPoolSettingSchema.safeParse({ field: args.field, value: args.value }).success,
+    { message: 'Not a value this field takes' }
+  )
+const PoolRemoveArgs = z.discriminatedUnion('scope', [
+  z
+    .object({ scope: z.literal('host'), host: GrazrHostRefSchema, label: GrazrPoolLabelSchema })
+    .strict(),
+  z
+    .object({
+      scope: z.literal('all'),
+      organizationKey: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/)
+    })
+    .strict()
+])
+const PoolSendKeysArgs = z
+  .object({
+    fromHost: GrazrHostRefSchema,
+    toHosts: z.array(GrazrHostRefSchema).min(1).max(32),
+    labels: z.union([z.literal('all'), z.array(GrazrPoolLabelSchema).min(1).max(100)]),
+    store: z.enum(GRAZR_POOL_KEY_STORES).optional()
+  })
+  .strict()
+  .refine(
+    (args) => args.toHosts.every((host) => grazrHostKey(host) !== grazrHostKey(args.fromHost)),
+    { message: 'A host cannot send keys to itself' }
+  )
 const SyncEnabledArgs = z.object({ enabled: z.boolean() }).strict()
 const SyncIncludedArgs = z.object({ deviceKey: z.string().min(1), included: z.boolean() }).strict()
 
@@ -62,11 +108,12 @@ const SavedSchema = z.object({
 })
 
 const SYNC_INTERVAL_MS = 60_000
+const POOL_MERGE_INTERVAL_MS = 60_000
 
 const getGrazrConnection = (sshTargetId: string) =>
   getSshConnectionManager()?.getConnection(sshTargetId)
 
-export function createAppGrazrService(): GrazrApi {
+export function createAppGrazrService(): GrazrService {
   return createGrazrService({
     runner: createGrazrEngineRunner({
       runProcess,
@@ -118,24 +165,28 @@ function broadcastSyncState(snapshot: GrazrSyncSnapshot): void {
   }
 }
 
+const listAppGrazrHosts = () =>
+  listGrazrSyncDevices({
+    listSshTargets: listRegisteredSshTargets,
+    listEnvironments: listAppRuntimeEnvironments,
+    platform: process.platform,
+    localName: translateMain('grazr.main.thisComputer', 'This computer')
+  })
+
+function scheduleTimer(fn: () => void, ms: number): () => void {
+  const timer = setTimeout(fn, ms)
+  return () => clearTimeout(timer)
+}
+
 export function createAppGrazrSync(grazr: GrazrApi): GrazrSyncCoordinator {
   const file = join(app.getPath('userData'), 'grazr-sync.json')
   const writer = new AtomicSnapshotWriter(() => file, { fileMode: 0o600 })
   return new GrazrSyncCoordinator({
     grazr,
-    listDevices: () =>
-      listGrazrSyncDevices({
-        listSshTargets: listRegisteredSshTargets,
-        listEnvironments: listAppRuntimeEnvironments,
-        platform: process.platform,
-        localName: translateMain('grazr.main.thisComputer', 'This computer')
-      }),
+    listDevices: listAppGrazrHosts,
     now: () => Date.now() / 1000,
     intervalMs: SYNC_INTERVAL_MS,
-    setTimer: (fn, ms) => {
-      const timer = setTimeout(fn, ms)
-      return () => clearTimeout(timer)
-    },
+    setTimer: scheduleTimer,
     load: () => loadSyncState(file),
     save: (saved) => writer.write(() => JSON.stringify(saved)),
     notify: (title, body) => {
@@ -143,6 +194,33 @@ export function createAppGrazrSync(grazr: GrazrApi): GrazrSyncCoordinator {
     },
     broadcast: broadcastSyncState
   })
+}
+
+/** The pool's merge rounds start now and stop as the app quits. */
+export function createAppGrazrPool(grazr: GrazrService): GrazrPoolApi {
+  const coordinator = new GrazrPoolCoordinator({
+    grazr,
+    listHosts: listAppGrazrHosts,
+    intervalMs: POOL_MERGE_INTERVAL_MS,
+    setTimer: scheduleTimer
+  })
+  coordinator.start()
+  app.once('will-quit', () => coordinator.dispose())
+  return createGrazrPoolApi({ grazr, coordinator, now: Date.now })
+}
+
+export function registerGrazrPoolHandlers(pool: GrazrPoolApi): void {
+  ipcMain.handle('grazr:pool:get', () => pool.poolGet())
+  ipcMain.handle('grazr:pool:set', (_event, args: unknown) => pool.poolSet(PoolSetArgs.parse(args)))
+  ipcMain.handle('grazr:pool:remove', (_event, args: unknown) =>
+    pool.poolRemove(PoolRemoveArgs.parse(args))
+  )
+  ipcMain.handle('grazr:pool:sendKeys', (_event, args: unknown) =>
+    pool.poolSendKeys(PoolSendKeysArgs.parse(args))
+  )
+  ipcMain.handle('grazr:pool:cliInstall', (_event, args: unknown) =>
+    pool.poolCliInstall(HostArgs.parse(args).host)
+  )
 }
 
 export function registerGrazrSyncHandlers(sync: GrazrSyncCoordinator): void {
@@ -185,9 +263,10 @@ export function registerGrazrHandlers(grazr: GrazrApi): void {
     grazr.uninstall(HostArgs.parse(args).host)
   )
   ipcMain.handle('grazr:deploy', (_event, args: unknown) => grazr.deploy(HostArgs.parse(args).host))
-  ipcMain.handle('grazr:enrolCommand', (_event, args: unknown) =>
-    grazr.enrolCommand(HostArgs.parse(args).host)
-  )
+  ipcMain.handle('grazr:enrolCommand', (_event, args: unknown) => {
+    const parsed = EnrolCommandArgs.parse(args)
+    return grazr.enrolCommand(parsed.host, parsed.purpose)
+  })
   ipcMain.handle('grazr:drainNotices', (_event, args: unknown) =>
     grazr.drainNotices(HostArgs.parse(args).host)
   )

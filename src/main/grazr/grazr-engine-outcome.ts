@@ -1,3 +1,6 @@
+import type { GrazrActionResult, GrazrHostOutcome } from '../../shared/grazr-api-types'
+import { parseGrazrStatusReport } from '../../shared/grazr-status-report'
+import { translateMain } from '../i18n/main-i18n'
 import type { GrazrRunResult } from './grazr-engine-runner'
 
 export type GrazrFailure = {
@@ -58,5 +61,100 @@ export function classifyGrazrOutcome(result: GrazrRunResult, remote: boolean): G
   return {
     kind: 'exit',
     detail: `exit ${status}: ${lastLine(result.stderr) || lastLine(result.stdout)}`
+  }
+}
+
+/** The engine's `--json` reply: the last stdout line that parses as JSON, or null. */
+export function grazrJsonReply(stdout: string): unknown {
+  const line = lines(stdout)
+    .map((candidate) => candidate.trim())
+    .findLast((candidate) => candidate.startsWith('{'))
+  try {
+    return line === undefined ? null : JSON.parse(line)
+  } catch {
+    return null
+  }
+}
+
+const FOREIGN_OWNER = 'already belongs'
+
+// A host that cannot run the engine yields no run result, only the reason it could not.
+export type GrazrInvocation =
+  | { kind: 'blocked'; reason: 'no-ssh-access' | 'unsupported-platform' }
+  | { kind: 'ran'; remote: boolean; result: GrazrRunResult }
+
+const messageOf = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n')
+
+export function grazrFailureMessage(failure: GrazrFailure): string {
+  switch (failure.kind) {
+    case 'timeout':
+      return translateMain('grazr.main.timedOut', 'The engine timed out.')
+    case 'not-deployed':
+      return translateMain('grazr.main.notInstalled', 'Grazr is not installed on this host yet.')
+    case 'missing-python':
+      return translateMain('grazr.main.pythonMissing', 'python3 is not available: {{detail}}', {
+        detail: failure.detail
+      })
+    case 'unreachable':
+      return translateMain('grazr.main.unreachable', 'Could not reach the host: {{detail}}', {
+        detail: failure.detail
+      })
+    case 'engine':
+    case 'exit':
+      return failure.detail
+  }
+}
+
+export function grazrBlockedMessage(reason: 'no-ssh-access' | 'unsupported-platform'): string {
+  return reason === 'unsupported-platform'
+    ? translateMain('grazr.main.unsupportedPlatform', 'Grazr is not available on this platform.')
+    : translateMain('grazr.main.noSshAccess', 'Connect this host over SSH first.')
+}
+
+export function grazrStatusOutcome(result: GrazrRunResult, remote: boolean): GrazrHostOutcome {
+  const failure = classifyGrazrOutcome(result, remote)
+  if (failure === null) {
+    const report = parseGrazrStatusReport(result.stdout)
+    return report
+      ? { kind: 'ok', report, fetchedAt: Date.now() }
+      : {
+          kind: 'engine-error',
+          message: translateMain(
+            'grazr.main.noStatusReport',
+            'The engine printed no status report.'
+          )
+        }
+  }
+  switch (failure.kind) {
+    case 'not-deployed':
+      return { kind: 'not-deployed' }
+    case 'timeout':
+    case 'unreachable':
+      return { kind: 'unreachable', message: grazrFailureMessage(failure) }
+    case 'missing-python':
+    case 'engine':
+    case 'exit':
+      return { kind: 'engine-error', message: grazrFailureMessage(failure) }
+  }
+}
+
+export function grazrActionResult(invocation: GrazrInvocation): GrazrActionResult {
+  if (invocation.kind === 'blocked') {
+    return { ok: false, message: grazrBlockedMessage(invocation.reason) }
+  }
+  const { result, remote } = invocation
+  const failure = classifyGrazrOutcome(result, remote)
+  if (failure === null) {
+    return { ok: true, message: messageOf(result.stdout) }
+  }
+  return {
+    ok: false,
+    foreignOwner: `${result.stdout}\n${result.stderr}`.includes(FOREIGN_OWNER),
+    message: grazrFailureMessage(failure)
   }
 }

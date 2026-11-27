@@ -15,9 +15,11 @@ import {
 } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { subscribeAgentSessionUploadRemoval } from '../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
 import {
+  createAppGrazrPool,
   createAppGrazrService,
   createAppGrazrSync,
   registerGrazrHandlers,
+  registerGrazrPoolHandlers,
   registerGrazrSyncHandlers
 } from '../ipc/grazr'
 
@@ -28,6 +30,7 @@ export function registerMainProcessIpcHandlers(): void {
   const grazrSync = createAppGrazrSync(grazr)
   registerGrazrSyncHandlers(grazrSync)
   void grazrSync.start()
+  registerGrazrPoolHandlers(createAppGrazrPool(grazr))
   ipcMain.handle('app:awaitFirstWindowStartupServices', async () => {
     await Promise.all([
       state.firstWindowStartupServicesReady,

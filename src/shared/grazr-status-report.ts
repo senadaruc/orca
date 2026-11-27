@@ -51,6 +51,70 @@ const AccountSchema = z.object({
     .transform((value) => (Array.isArray(value) ? listOf(SnapshotEntrySchema).parse(value) : null))
 })
 
+export const GRAZR_POOL_STATES = [
+  'ready',
+  'low',
+  'empty',
+  'overdrawn',
+  'no_key',
+  'disabled'
+] as const
+// 'unknown' is a state a newer engine names that this one does not know.
+export type GrazrPoolState = (typeof GRAZR_POOL_STATES)[number] | 'unknown'
+
+const usd = z.number().finite().catch(0)
+const time = z.string().nullable().catch(null)
+const perHost = z.record(z.string(), z.number().finite()).catch({})
+
+const PoolOrganizationSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  organization_id: z.string().nullable().catch(null),
+  // The key's fingerprint from the index, also when the key is on another host.
+  fingerprint: z.string().nullable().catch(null),
+  account_id: z.string().nullable().catch(null),
+  account_name: z.string().nullable().catch(null),
+  grant_usd: usd,
+  reserve_usd: usd,
+  renews_day: z.number().int().nullable().catch(null),
+  // ISO dates (UTC days).
+  cycle_start: time,
+  renews_at: time,
+  spent_usd: usd,
+  spent_by_host: perHost,
+  unknown_runs: z.number().int().catch(0),
+  unknown_runs_by_host: perHost,
+  remaining_usd: usd,
+  state: z.enum([...GRAZR_POOL_STATES, 'unknown']).catch('unknown'),
+  empty_until: time,
+  empty_reason: z.string().nullable().catch(null),
+  key: z
+    .object({
+      present: z.boolean().catch(false),
+      store: z.string().nullable().catch(null),
+      fingerprint: z.string().nullable().catch(null),
+      stored_at: time
+    })
+    .catch({ present: false, store: null, fingerprint: null, stored_at: null }),
+  last_run_at: time,
+  reconciled_at: time,
+  updated_at: time,
+  settings_updated_at: time,
+  auto_reload_attested_at: time,
+  // Kept whole and opaque: the merge document carries it to the other hosts unchanged.
+  merge: z.record(z.string(), z.unknown()).nullable().catch(null)
+})
+
+// Null when the engine has no organization, and on an engine from before the pool.
+const PoolSchema = z.object({
+  host_id: z.string().nullable().catch(null),
+  cli_installed: z.boolean().catch(false),
+  total_grant_usd: usd,
+  total_remaining_usd: usd,
+  usable_here_usd: usd,
+  organizations: listOf(PoolOrganizationSchema)
+})
+
 const ReportSchema = z.object({
   version: z.string().nullable().catch(null),
   // Null when the engine does not say; the chip reads that as connected, as the engine always did.
@@ -86,10 +150,15 @@ const ReportSchema = z.object({
         .object({ session: z.number().catch(0), weekly: z.number().catch(0) })
         .catch({ session: 0, weekly: 0 })
     })
-    .catch({ enabled: false, model_limits: false, thresholds: { session: 0, weekly: 0 } })
+    .catch({ enabled: false, model_limits: false, thresholds: { session: 0, weekly: 0 } }),
+  pool: PoolSchema.nullable().catch(null)
 })
 
 export type GrazrStatusReport = z.infer<typeof ReportSchema>
+export type GrazrPool = z.infer<typeof PoolSchema>
+export type GrazrPoolOrganization = z.infer<typeof PoolOrganizationSchema>
+/** One `pool.organizations[*].merge` entry, as the engine wrote it. */
+export type GrazrPoolMergeEntry = Record<string, unknown>
 export type GrazrStatusAccount = z.infer<typeof AccountSchema>
 export type GrazrSnapshotEntry = z.infer<typeof SnapshotEntrySchema>
 export type GrazrPlan = z.infer<typeof PlanSchema>

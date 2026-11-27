@@ -1,3 +1,5 @@
+import type { GrazrTerminalPurpose } from '../../shared/grazr-api-types'
+import type { GrazrPoolKeyStore, GrazrPoolSetting } from '../../shared/grazr-pool-fields'
 import { quotePosixShell } from '../../shared/shell/launch/shell-argument-quoting'
 
 // A literal $HOME, expanded by the remote shell inside double quotes; zsh does not expand a bare ~ in an assignment.
@@ -13,6 +15,38 @@ export type GrazrVerb =
   | 'install'
   | 'uninstall'
   | 'notices-drain'
+  | 'org'
+  | 'cli-install'
+
+/** The `org` subcommands Orca runs. `org export` is not one: its stdout holds the keys, so it runs
+ *  only through the runner's exportKeys, and `org add` prompts, so it runs in a terminal. */
+export type GrazrOrgCommand =
+  | ({ op: 'set'; label: string } & GrazrPoolSetting)
+  | { op: 'remove'; label: string }
+  | { op: 'import'; store: GrazrPoolKeyStore | null }
+  | { op: 'merge' }
+
+export function grazrOrgArgs(command: GrazrOrgCommand): string[] {
+  switch (command.op) {
+    case 'set':
+      return ['set', command.label, command.field, command.value]
+    case 'remove':
+      return ['remove', command.label]
+    case 'import':
+      return ['import', '--stdin', '--json', ...(command.store ? ['--store', command.store] : [])]
+    case 'merge':
+      return ['merge', '--stdin', '--json']
+  }
+}
+
+export function grazrOrgExportArgs(labels: readonly string[] | 'all'): string[] {
+  return ['export', ...(labels === 'all' ? ['--all'] : labels)]
+}
+
+const TERMINAL_ARGS: Record<GrazrTerminalPurpose, string[]> = {
+  account: ['enrol'],
+  organization: ['org', 'add']
+}
 
 export type GrazrTarget = { remote: boolean; platform: NodeJS.Platform; homedir: string }
 
@@ -72,15 +106,17 @@ export function grazrRemoteCommand(verb: GrazrVerb, args: readonly string[]): st
 export function grazrEnrolTerminalCommand(
   remote: boolean,
   homedir: string,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  purpose: GrazrTerminalPurpose = 'account'
 ): string {
   const env = grazrEngineEnv({ remote, platform, homedir })
+  const args = TERMINAL_ARGS[purpose]
   if (remote) {
-    return [renderEnv(env, true), 'python3', `"${enginePath(REMOTE_HOME)}"`, 'enrol'].join(' ')
+    return [renderEnv(env, true), 'python3', `"${enginePath(REMOTE_HOME)}"`, ...args].join(' ')
   }
   // Why: a home directory with spaces or quotes must reach the local shell as one word.
   const localEnv = Object.entries(env)
     .map(([key, value]) => `${key}=${quotePosixShell(value)}`)
     .join(' ')
-  return [localEnv, 'python3', quotePosixShell(enginePath(homedir)), 'enrol'].join(' ')
+  return [localEnv, 'python3', quotePosixShell(enginePath(homedir)), ...args].join(' ')
 }
