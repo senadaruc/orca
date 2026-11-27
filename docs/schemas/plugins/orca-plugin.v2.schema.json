@@ -338,7 +338,7 @@
         "menus": {
           "default": [],
           "description": "Items in Orca’s menus, such as the terminal’s right-click menu; choosing one runs its `command`. At most 16.",
-          "x-orca-since": "1.4.254",
+          "x-orca-since": "1.4.253",
           "maxItems": 16,
           "type": "array",
           "items": {
@@ -1495,7 +1495,7 @@
             "terminal/context"
           ],
           "description": "Which menu the item joins. `terminal/context`: the right-click menu of a terminal pane, local or SSH.",
-          "x-orca-since": "1.4.254",
+          "x-orca-since": "1.4.253",
           "examples": [
             "terminal/context"
           ]
@@ -1506,14 +1506,14 @@
           "maxLength": 256,
           "pattern": "^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$",
           "description": "Id of a command this plugin contributes in `contributes.commands`. A worker command receives what was right-clicked as its `args`.",
-          "x-orca-since": "1.4.254",
+          "x-orca-since": "1.4.253",
           "examples": [
             "chat.share"
           ]
         },
         "title": {
           "description": "Text of the item. Defaults to the command's title.",
-          "x-orca-since": "1.4.254",
+          "x-orca-since": "1.4.253",
           "examples": [
             "Share in team chat"
           ],
@@ -1523,7 +1523,7 @@
         },
         "when": {
           "description": "`selection`: only while text is selected. `link`: only on an http or https link. `always` (the default): every time. `selection` and `link` need the `terminal:read` capability.",
-          "x-orca-since": "1.4.254",
+          "x-orca-since": "1.4.253",
           "examples": [
             "selection"
           ],

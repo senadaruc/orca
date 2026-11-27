@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parsePluginManifest } from '../manifest/plugin-manifest'
 
-function manifest(menus: unknown[], capabilities: unknown[] = [], engines = '>=1.4.254') {
+function manifest(menus: unknown[], capabilities: unknown[] = [], engines = '>=1.4.253') {
   return {
     manifestVersion: 2,
     execution: 'trusted-worker',
@@ -46,7 +46,7 @@ describe('contributes.menus', () => {
     ).toContain('duplicate menu item: chat.share in terminal/context')
     expect(issues(manifest([{ location: 'editor/context', command: 'chat.share' }]))).not.toBe('')
     expect(
-      issues(manifest([{ location: 'terminal/context', command: 'chat.share' }], [], '>=1.4.253'))
+      issues(manifest([{ location: 'terminal/context', command: 'chat.share' }], [], '>=1.4.252'))
     ).not.toBe('')
   })
 

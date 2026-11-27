@@ -4,7 +4,7 @@ import { pluginCommandIdSchema } from '../manifest/plugin-manifest-fields'
 import { pluginFieldDoc } from '../manifest/plugin-schema-field-docs'
 
 /** First release that reads `contributes.menus`. */
-export const PLUGIN_MENUS_SINCE = '1.4.254'
+export const PLUGIN_MENUS_SINCE = '1.4.253'
 export const PLUGIN_MENU_ITEM_LIMIT = 16
 export const PLUGIN_MENU_TITLE_MAX_LENGTH = 64
 export const PLUGIN_MENU_LOCATIONS = ['terminal/context'] as const
