@@ -23,13 +23,18 @@ export function isPrivateIpv4Host(host: string): boolean {
   )
 }
 
-function isPrivateIpv6Host(host: string): boolean {
-  const mappedIpv4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host)?.[1]
-  if (mappedIpv4) {
-    return isPrivateIpv4Host(mappedIpv4)
+// Fail closed: only global unicast 2000::/3 outside the IPv4-embedding 2002::/16, Teredo 2001::/32 and documentation 2001:db8::/32.
+function isPublicIpv6Host(host: string): boolean {
+  const [first = '', second = ''] = host.split(':')
+  const firstHextet = Number.parseInt(first, 16)
+  if (!(firstHextet >= 0x2000 && firstHextet <= 0x3fff) || firstHextet === 0x2002) {
+    return false
   }
-  // Unique-local fc00::/7 and link-local fe80::/10.
-  return /^f[cd][0-9a-f]{0,2}:/.test(host) || /^fe[89ab][0-9a-f]?:/.test(host)
+  if (firstHextet === 0x2001) {
+    const secondHextet = second === '' ? 0 : Number.parseInt(second, 16)
+    return secondHextet !== 0 && secondHextet !== 0xdb8
+  }
+  return true
 }
 
 /** An http(s) URL whose host anyone on the internet reaches the same way: not loopback, a private
@@ -52,7 +57,7 @@ export function isPublicWebUrl(rawUrl: string): boolean {
     return false
   }
   if (host.includes(':')) {
-    return !isPrivateIpv6Host(host)
+    return isPublicIpv6Host(host)
   }
   if (IPV4_PATTERN.test(host)) {
     return !isPrivateIpv4Host(host)

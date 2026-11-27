@@ -1,6 +1,7 @@
 import { useAppStore } from '@/store/index'
 import { findPage, findWorkspace } from '@/store/slices/browser-page-records'
 import { redactKagiSessionToken } from '../../../../../shared/browser-url'
+import { isPublicWebUrl } from '../../../../../shared/browser-public-url'
 import { resolveBrowserSourceUnifiedTab } from '../workspace/browser-workspace-source-resolution'
 import type { BrowserLinkPlacement } from '../navigation/visible-browser-link-target'
 import { requestBrowserFocus } from '@/components/browser-pane/host-guest/browser-focus'
@@ -33,7 +34,10 @@ export function openUrlInTabBesideBrowserPage(args: {
       ? {
           sessionProfileId: sourceTab.sessionProfileId,
           sessionPartition: sourceTab.sessionPartition,
-          ...(sourceTab.browsesFromThisDevice ? { browsesFromThisDevice: true } : {})
+          // Why: a different URL may be private, so the device-local route is re-checked for it.
+          ...(sourceTab.browsesFromThisDevice && isPublicWebUrl(url)
+            ? { browsesFromThisDevice: true }
+            : {})
         }
       : {})
   })
