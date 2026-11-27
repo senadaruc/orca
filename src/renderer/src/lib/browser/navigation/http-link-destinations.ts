@@ -55,6 +55,8 @@ export type HttpLinkActionDestinations = {
 
 export type HttpLinkAction = {
   external?: boolean
+  /** Opens Orca's own view of the linked item rather than a browser. */
+  orcaView?: boolean
   label: string
   run: () => void | Promise<void>
 }

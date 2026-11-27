@@ -25,6 +25,7 @@ import { getTerminalBufferPositionForMouseEvent } from '../../terminal-mouse-buf
 import type { TerminalLinkActionContext } from '../terminal-link-action-request'
 import { handleTerminalFileLink } from './terminal-file-link-actions'
 import { showFileLinkOpenFailureToast } from '@/lib/file-link-open-failure-toast'
+import type { TerminalReviewItemResolver } from '../forge-references/terminal-review-item-link'
 
 export type LinkHandlerDeps = {
   worktreeId: string
@@ -43,6 +44,7 @@ export type LinkHandlerDeps = {
   getLinkActionContext?: (paneId: number) => TerminalLinkActionContext | null
   /** The terminal tab whose panes print these links; editor opens place beside its group. */
   sourceTabId?: string
+  resolveReviewItem?: TerminalReviewItemResolver
 }
 
 type ProvidedFileLink = {

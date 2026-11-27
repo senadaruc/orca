@@ -18,6 +18,7 @@ import {
   getTerminalUrlOpenHint,
   terminalUrlOpenHintOptionsFor
 } from './links/terminal-link-open-hints'
+import { createTerminalReviewItemResolver } from './links/forge-references/terminal-review-item-open'
 import type { LinkHandlerDeps } from './links/files/terminal-link-handlers'
 import type { TerminalPathExistsCache } from './terminal-path-exists-cache'
 import type { TerminalLinkActionContext } from './links/terminal-link-action-request'
@@ -55,7 +56,7 @@ export type TerminalPaneMountPreparation = {
   unregisterRuntimeTab: () => void
   fileOpenLinkHint: string
   getPaneLinkCwd: (paneId: number) => string
-  getUrlOpenLinkHint: (paneId: number) => string
+  getUrlOpenLinkHint: (paneId: number, url?: string) => string
   getHttpLinkSourceOwnerForPane: (
     paneId: number
   ) => ReturnType<typeof resolveTerminalHttpLinkSourceOwner>
@@ -178,7 +179,8 @@ export function prepareTerminalPaneMount(
       ),
     getRuntimeTerminalHandleForPane: (id) => resolveTerminalRuntimeHandle(paneTransports.get(id)),
     getLinkActionContext,
-    sourceTabId: deps.tabId
+    sourceTabId: deps.tabId,
+    resolveReviewItem: createTerminalReviewItemResolver(deps.worktreeId)
   }
   let resizeRaf: number | null = null
   const queueResizeAll = (focusActive: boolean): void => {
@@ -242,14 +244,15 @@ export function prepareTerminalPaneMount(
     getTabWideAgentHintLeafId: deps.getTabWideAgentHintLeafId
   })
   const fileOpenLinkHint = getTerminalFileOpenHint()
-  const getUrlOpenLinkHint = (paneId: number): string =>
+  const getUrlOpenLinkHint = (paneId: number, url?: string): string =>
     getTerminalUrlOpenHint({
       ...terminalUrlOpenHintOptionsFor(
         deps.settingsRef.current,
         getHttpLinkSourceOwnerForPane(paneId),
         canOpenOwnedBrowserForPane(paneId)
       ),
-      showActions: terminalLinkClickBehaviorFor(deps.settingsRef.current) === 'actions'
+      showActions: terminalLinkClickBehaviorFor(deps.settingsRef.current) === 'actions',
+      reviewItem: Boolean(url && linkDeps.resolveReviewItem?.(url))
     })
   return {
     container,

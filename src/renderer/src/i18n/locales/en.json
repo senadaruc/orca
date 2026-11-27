@@ -4367,6 +4367,7 @@
             "openTaskTerminal": "Open task terminal",
             "systemBrowser": "System Browser",
             "orcaBrowser": "Orca Browser",
+            "openInOrcaFailed": "Could not open this in Orca. Opened it in the browser instead.",
             "terminalLinkSettings": "Terminal link settings",
             "copyLink": "Copy link",
             "copyFilePath": "Copy file path",

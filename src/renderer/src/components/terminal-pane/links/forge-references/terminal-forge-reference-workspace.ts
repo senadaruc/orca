@@ -8,6 +8,8 @@ import {
   type TerminalForgeReferenceTarget
 } from './terminal-forge-reference-target'
 
+export type TerminalForgeWorkspace = { repo: Repo; target: TerminalForgeReferenceTarget }
+
 function hasGitLabReviewOnOrigin(reviews: AppState['hostedReviewCache'], origin: string): boolean {
   const prefix = `${origin}/`
   return Object.values(reviews).some(
@@ -15,16 +17,16 @@ function hasGitLabReviewOnOrigin(reviews: AppState['hostedReviewCache'], origin:
   )
 }
 
-/** Per-workspace forge target from store state the renderer already holds; folders, floating
+/** Per-workspace repo and forge from store state the renderer already holds; folders, floating
  *  terminals and repos without a probed remote resolve to null. Memoized on store identities. */
-export function createTerminalForgeReferenceTargetResolver(
+export function createTerminalForgeWorkspaceResolver(
   worktreeId: string
-): () => TerminalForgeReferenceTarget | null {
+): () => TerminalForgeWorkspace | null {
   let memo: {
     worktree: Worktree
     repo: Repo
     reviews: AppState['hostedReviewCache']
-    target: TerminalForgeReferenceTarget | null
+    workspace: TerminalForgeWorkspace | null
   } | null = null
   return () => {
     const state = useAppStore.getState()
@@ -35,7 +37,7 @@ export function createTerminalForgeReferenceTargetResolver(
     }
     const reviews = state.hostedReviewCache
     if (memo?.worktree === worktree && memo.repo === repo && memo.reviews === reviews) {
-      return memo.target
+      return memo.workspace
     }
     // A linked merge request or GitLab review proves a self-hosted host is GitLab.
     const target = resolveTerminalForgeReferenceTarget(
@@ -45,7 +47,14 @@ export function createTerminalForgeReferenceTargetResolver(
         worktree.linkedGitLabIssue != null ||
         hasGitLabReviewOnOrigin(reviews, origin)
     )
-    memo = { worktree, repo, reviews, target }
-    return target
+    memo = { worktree, repo, reviews, workspace: target ? { repo, target } : null }
+    return memo.workspace
   }
+}
+
+export function createTerminalForgeReferenceTargetResolver(
+  worktreeId: string
+): () => TerminalForgeReferenceTarget | null {
+  const resolveWorkspace = createTerminalForgeWorkspaceResolver(worktreeId)
+  return () => resolveWorkspace()?.target ?? null
 }

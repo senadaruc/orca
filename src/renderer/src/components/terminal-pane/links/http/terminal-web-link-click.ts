@@ -19,6 +19,7 @@ type TerminalWebLinkClickDeps = Pick<
   | 'runtimeEnvironmentId'
   | 'terminalHomePath'
   | 'sourceTabId'
+  | 'resolveReviewItem'
 > & {
   terminal: Terminal | null
   sourceOwner?: HttpLinkSourceOwner
@@ -49,7 +50,8 @@ export function handleTerminalWebLinkClick(
           : { kind: 'local' }),
       requestOpenLinksInAppPreference: deps.requestOpenLinksInAppPreference,
       linkActionContext: deps.linkActionContext,
-      actionDestinations: deps.actionDestinations
+      actionDestinations: deps.actionDestinations,
+      resolveReviewItem: deps.resolveReviewItem
     })
     // Use logical hit testing because WebLinksAddon knows only a physical row of wrapped URLs.
     event.preventDefault()

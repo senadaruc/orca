@@ -248,6 +248,60 @@ describe('terminal link action routing', () => {
     expect(openRuntimeBrowserTab).not.toHaveBeenCalled()
   })
 
+  it('offers Open in Orca first only for links Orca can open itself', () => {
+    const mergeRequest = 'https://gitlab.com/acme/app/-/merge_requests/2935'
+    const labelsFor = (url: string): string[] => {
+      const request = vi.fn<(shown: TerminalLinkActionRequest) => void>()
+      handleTerminalHttpLink(url, plainEvent(), {
+        worktreeId: 'wt-1',
+        linkActionContext: actionContext(request),
+        actionDestinations: { primary: 'system', alternate: 'orca' },
+        resolveReviewItem: (candidate) =>
+          candidate === mergeRequest ? () => Promise.resolve(true) : null
+      })
+      const shown = request.mock.calls[0][0]
+      return [shown.primary, shown.alternate, ...(shown.secondaryActions ?? [])].flatMap(
+        (action) => (action ? [action.label] : [])
+      )
+    }
+
+    expect(labelsFor(mergeRequest)).toEqual(['Open in Orca', 'System Browser', 'Orca Browser'])
+    expect(labelsFor('https://example.com/path')).toEqual(['System Browser', 'Orca Browser'])
+  })
+
+  it('opens a review item in Orca on the direct click and in the browser with Shift', () => {
+    const url = 'https://gitlab.com/acme/app/-/merge_requests/2935'
+    const openInOrca = vi.fn(() => Promise.resolve(true))
+    const deps = {
+      worktreeId: 'wt-1',
+      actionDestinations: { primary: 'system', alternate: 'orca' } as const,
+      resolveReviewItem: () => openInOrca
+    }
+
+    handleTerminalHttpLink(url, { ...plainEvent(), metaKey: true }, deps)
+    expect(openInOrca).toHaveBeenCalledOnce()
+    expect(openUrl).not.toHaveBeenCalled()
+
+    handleTerminalHttpLink(url, { ...plainEvent(), metaKey: true, shiftKey: true }, deps)
+    expect(openInOrca).toHaveBeenCalledOnce()
+    expect(openUrl).toHaveBeenCalledWith(url)
+  })
+
+  it('falls back to the browser when Orca cannot open the review item', async () => {
+    const url = 'https://gitlab.com/acme/app/-/issues/41'
+    const request = vi.fn()
+
+    handleTerminalHttpLink(url, plainEvent(), {
+      worktreeId: 'wt-1',
+      linkActionContext: actionContext(request),
+      actionDestinations: { primary: 'system', alternate: 'orca' },
+      resolveReviewItem: () => () => Promise.resolve(false)
+    })
+    await request.mock.calls[0][0].primary.run()
+
+    expect(openUrl).toHaveBeenCalledWith(url)
+  })
+
   it('shows the raw OSC 8 file URI but copies its resolved path', () => {
     const request = vi.fn()
 

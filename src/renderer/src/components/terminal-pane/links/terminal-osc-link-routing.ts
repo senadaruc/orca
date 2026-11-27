@@ -47,7 +47,12 @@ export function handleOscLink(
     Partial<
       Pick<
         LinkHandlerDeps,
-        'runtimeEnvironmentId' | 'startupCwd' | 'terminalHomePath' | 'wslDistro' | 'sourceTabId'
+        | 'runtimeEnvironmentId'
+        | 'startupCwd'
+        | 'terminalHomePath'
+        | 'wslDistro'
+        | 'sourceTabId'
+        | 'resolveReviewItem'
       >
     > & {
       sourceOwner?: HttpLinkSourceOwner
@@ -91,7 +96,8 @@ export function handleOscLink(
         requestOpenLinksInAppPreference: deps.requestOpenLinksInAppPreference,
         linkActionContext: deps.linkActionContext,
         actionDestinations: deps.actionDestinations,
-        actionDestination: rawText
+        actionDestination: rawText,
+        resolveReviewItem: deps.resolveReviewItem
       })
     )
   }

@@ -21,6 +21,12 @@ import {
   requestTerminalLinkAction,
   type TerminalLinkActionContext
 } from '../terminal-link-action-request'
+import { translate } from '@/i18n/i18n'
+import {
+  openTerminalReviewItemOrFallback,
+  type TerminalReviewItemOpener,
+  type TerminalReviewItemResolver
+} from '../forge-references/terminal-review-item-link'
 
 type UrlLinkHitTestDeps = {
   worktreeId: string
@@ -32,6 +38,7 @@ type UrlLinkHitTestDeps = {
   actionDestinations?: TerminalHttpLinkActionDestinations
   actionDestination?: string
   forceDestination?: TerminalHttpLinkDestination
+  resolveReviewItem?: TerminalReviewItemResolver
 }
 
 type UrlLinkClickFallbackDeps = {
@@ -42,6 +49,7 @@ type UrlLinkClickFallbackDeps = {
   requestOpenLinksInAppPreference?: TerminalLinkRoutingPreferenceRequester
   getLinkActionContext?: () => TerminalLinkActionContext | null
   getActionDestinations?: () => TerminalHttpLinkActionDestinations
+  resolveReviewItem?: TerminalReviewItemResolver
 }
 
 export type HttpLinkClickFallbackBinding = IDisposable & {
@@ -62,11 +70,64 @@ function isDesktopHttpLinkFallbackActivation(event: MouseEvent): boolean {
   return isTerminalOwnedLinkGesture(event)
 }
 
+function openInSourceGroupFor(url: string, deps: UrlLinkHitTestDeps) {
+  return {
+    ...deps,
+    url,
+    openInSourceGroup: () =>
+      openRoutedHttpLink(url, { ...deps, forceDestination: 'orca', openInSourceGroup: true })
+  }
+}
+
+// Orca's item view takes the direct click; Shift+click and the menu keep the browser routes.
+function handleTerminalReviewItemLink(
+  url: string,
+  event: MouseEvent | undefined,
+  deps: UrlLinkHitTestDeps,
+  openInOrca: TerminalReviewItemOpener
+): boolean {
+  const openInBrowser = (destination = deps.actionDestinations?.primary): void =>
+    openRoutedHttpLink(url, { ...deps, modifierHeld: false, forceDestination: destination })
+  const openInOrcaView = (): Promise<void> =>
+    openTerminalReviewItemOrFallback(openInOrca, openInBrowser)
+  if (isTerminalHttpLinkActivation(event)) {
+    if (event?.shiftKey) {
+      openInBrowser()
+    } else {
+      void openInOrcaView()
+    }
+    return true
+  }
+  const browser = buildHttpLinkActions(
+    deps.actionDestinations,
+    openInBrowser,
+    openInSourceGroupFor(url, deps)
+  )
+  return requestTerminalLinkAction(event, deps.linkActionContext, {
+    destination: deps.actionDestination ?? url,
+    kind: 'url',
+    primary: {
+      orcaView: true,
+      label: translate('auto.components.sidebar.WorktreeCardMeta.2c67730e07', 'Open in Orca'),
+      run: openInOrcaView
+    },
+    alternate: browser.primary,
+    secondaryActions: [
+      ...(browser.alternate ? [browser.alternate] : []),
+      ...(browser.secondaryActions ?? [])
+    ]
+  })
+}
+
 export function handleTerminalHttpLink(
   url: string,
   event: MouseEvent | undefined,
   deps: UrlLinkHitTestDeps
 ): boolean {
+  const openReviewItem = deps.resolveReviewItem?.(url)
+  if (openReviewItem) {
+    return handleTerminalReviewItemLink(url, event, deps, openReviewItem)
+  }
   if (isTerminalHttpLinkActivation(event)) {
     const forceDestination =
       deps.actionDestinations &&
@@ -86,12 +147,7 @@ export function handleTerminalHttpLink(
       deps.actionDestinations,
       (destination) =>
         openRoutedHttpLink(url, { ...deps, modifierHeld: false, forceDestination: destination }),
-      {
-        ...deps,
-        url,
-        openInSourceGroup: () =>
-          openRoutedHttpLink(url, { ...deps, forceDestination: 'orca', openInSourceGroup: true })
-      }
+      openInSourceGroupFor(url, deps)
     )
   })
 }
@@ -162,7 +218,8 @@ export function installHttpLinkClickFallback(
         sourceOwner: deps.getSourceOwner?.() ?? { kind: 'local' },
         requestOpenLinksInAppPreference: deps.requestOpenLinksInAppPreference,
         linkActionContext: deps.getLinkActionContext?.(),
-        actionDestinations: deps.getActionDestinations?.()
+        actionDestinations: deps.getActionDestinations?.(),
+        resolveReviewItem: deps.resolveReviewItem
       })
     )
     if (handled) {

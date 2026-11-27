@@ -42,6 +42,8 @@ export type TerminalUrlOpenHintOptions = {
   openLinksInApp?: boolean
   modifierInverts?: boolean
   showActions?: boolean
+  /** A merge request, pull request or issue Orca opens in its own view. */
+  reviewItem?: boolean
 }
 
 // Why: remote owners advertise Orca only when their existing browser route is eligible.
@@ -70,6 +72,12 @@ export function terminalUrlOpenHintOptionsFor(
 export function getTerminalUrlOpenHint(options: TerminalUrlOpenHintOptions = {}): string {
   const invertsToOrca = options.modifierInverts === true && options.openLinksInApp !== true
   const prefix = terminalLinkActionHintPrefix(options.showActions !== false)
+  // Shift keeps the browser route the direct click took before Orca's view claimed it.
+  if (options.reviewItem) {
+    return isMacPlatform()
+      ? `${prefix}⌘+click to open in Orca, or ⇧⌘+click for browser`
+      : `${prefix}Ctrl+click to open in Orca, or Shift+Ctrl+click for browser`
+  }
   if (invertsToOrca) {
     return isMacPlatform()
       ? `${prefix}⌘+click to open, or ⇧⌘+click to open in Orca`
