@@ -14,7 +14,7 @@ export type GrazrHostStatus = {
   host: GrazrHostRef
   label: string
   outcome: GrazrHostOutcome
-  // True only when the host reports an engine version that differs from the bundled one.
+  // True only when the host reports an engine version older than the bundled one.
   engineOutdated: boolean
   // Read only for a reachable host; null otherwise.
   bundledEngineVersion: string | null
