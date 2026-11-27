@@ -23,33 +23,45 @@ export type TerminalFileLinkAtBufferPosition = ParsedTerminalFileLink & {
   logicalLine: WrappedLogicalLine
 }
 
-export function findTerminalHttpLinkAtBufferPosition(
+/** Http links shown on one row, read across soft and hard wraps; OSC 8 cells belong to xterm. */
+export function findTerminalHttpLinksOnRow(
   buffer: TerminalLinkBuffer,
-  position: TerminalLinkBufferPosition,
-  terminalColumns: number
-): string | null {
-  for (const logicalLine of buildTerminalHttpLogicalLines(buffer, position.y)) {
+  bufferLineNumber: number
+): { url: string; range: TerminalLinkBufferRange }[] {
+  const links: { url: string; range: TerminalLinkBufferRange }[] = []
+  for (const logicalLine of buildTerminalHttpLogicalLines(buffer, bufferLineNumber)) {
     for (const parsed of extractTerminalHttpLinks(logicalLine.text)) {
       const range = rangeForParsedFileLink(logicalLine, parsed.startIndex, parsed.endIndex)
       const rowRange = rangeForParsedLinkOnRow(
         logicalLine,
         parsed.startIndex,
         parsed.endIndex,
-        position.y
+        bufferLineNumber
       )
       if (
         !range ||
         (hasHardWrappedRows(logicalLine) && range.start.y === range.end.y) ||
         !rowRange ||
-        !rangeContainsBufferPosition(rowRange, position, terminalColumns) ||
         terminalLogicalLinkHasOscLink(buffer, logicalLine, parsed.startIndex, parsed.endIndex)
       ) {
         continue
       }
-      return parsed.url
+      links.push({ url: parsed.url, range: rowRange })
     }
   }
-  return null
+  return links
+}
+
+export function findTerminalHttpLinkAtBufferPosition(
+  buffer: TerminalLinkBuffer,
+  position: TerminalLinkBufferPosition,
+  terminalColumns: number
+): string | null {
+  return (
+    findTerminalHttpLinksOnRow(buffer, position.y).find(({ range }) =>
+      rangeContainsBufferPosition(range, position, terminalColumns)
+    )?.url ?? null
+  )
 }
 
 /** Shorthand references (`!123`, `#123`) shown on one row, read across its soft wraps. */

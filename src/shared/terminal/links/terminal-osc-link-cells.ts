@@ -26,23 +26,26 @@ function terminalRangeHasOscLink(
     const start = y === range.start.y ? range.start.x - 1 : 0
     const end = y === range.end.y ? range.end.x : line.length
     for (let x = start; x < end; x++) {
-      const cell = line.getCell(x)
-      // The public cell API omits hyperlink metadata; check the runtime shape before using it.
-      if (
-        cell &&
-        'hasExtendedAttrs' in cell &&
-        typeof cell.hasExtendedAttrs === 'function' &&
-        cell.hasExtendedAttrs() &&
-        'extended' in cell &&
-        typeof cell.extended === 'object' &&
-        cell.extended !== null &&
-        'urlId' in cell.extended &&
-        typeof cell.extended.urlId === 'number' &&
-        cell.extended.urlId > 0
-      ) {
+      if (terminalCellHasOscLink(line.getCell(x))) {
         return true
       }
     }
   }
   return false
+}
+
+export function terminalCellHasOscLink(cell: object | undefined): boolean {
+  // The public cell API omits hyperlink metadata; check the runtime shape before using it.
+  return (
+    cell !== undefined &&
+    'hasExtendedAttrs' in cell &&
+    typeof cell.hasExtendedAttrs === 'function' &&
+    cell.hasExtendedAttrs() &&
+    'extended' in cell &&
+    typeof cell.extended === 'object' &&
+    cell.extended !== null &&
+    'urlId' in cell.extended &&
+    typeof cell.extended.urlId === 'number' &&
+    cell.extended.urlId > 0
+  )
 }

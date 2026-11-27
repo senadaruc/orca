@@ -4,6 +4,10 @@ import {
   findTerminalForgeReferencesOnRow,
   type TerminalLinkBufferPosition
 } from '../../../../../../shared/terminal/links/terminal-link-buffer-hit-testing'
+import type {
+  TerminalLinkBuffer,
+  TerminalLinkBufferRange
+} from '../../../../../../shared/terminal/links/terminal-link-buffer'
 import {
   buildTerminalForgeReferenceUrl,
   type TerminalForgeReferenceTarget
@@ -25,20 +29,30 @@ export function createTerminalForgeReferenceLinkProvider(
   return {
     provideLinks(bufferLineNumber, callback) {
       const target = resolveTarget()
-      if (!target) {
-        callback(undefined)
-        return
-      }
-      const links = findTerminalForgeReferencesOnRow(
-        terminal.buffer.active,
-        bufferLineNumber
-      ).flatMap(({ reference, range }): ILink[] => {
-        const url = buildTerminalForgeReferenceUrl(target, reference)
-        return url ? [{ text: url, range, ...handlers }] : []
-      })
+      const links = target
+        ? findTerminalForgeReferenceLinksOnRow(
+            terminal.buffer.active,
+            bufferLineNumber,
+            target
+          ).map(({ url, range }): ILink => ({ text: url, range, ...handlers }))
+        : []
       callback(links.length > 0 ? links : undefined)
     }
   }
+}
+
+/** References on one row that resolve to a URL on `target`; the rest are plain text. */
+export function findTerminalForgeReferenceLinksOnRow(
+  buffer: TerminalLinkBuffer,
+  bufferLineNumber: number,
+  target: TerminalForgeReferenceTarget
+): { url: string; range: TerminalLinkBufferRange }[] {
+  return findTerminalForgeReferencesOnRow(buffer, bufferLineNumber).flatMap(
+    ({ reference, range }) => {
+      const url = buildTerminalForgeReferenceUrl(target, reference)
+      return url ? [{ url, range }] : []
+    }
+  )
 }
 
 export function findTerminalForgeReferenceUrlAtBufferPosition(

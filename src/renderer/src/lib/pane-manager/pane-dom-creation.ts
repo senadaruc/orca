@@ -6,6 +6,7 @@ import { Terminal, type ILink, type ITerminalOptions } from '@xterm/xterm'
 
 import { createWrappedTerminalHttpLinkProvider } from '../../components/terminal-pane/links/http/wrapped-terminal-http-link-provider'
 import { createTerminalForgeReferenceLinkProvider } from '../../components/terminal-pane/links/forge-references/terminal-forge-reference-link-provider'
+import { TerminalLinkRestColorAddon } from '../../components/terminal-pane/links/rest-color/terminal-link-rest-color-addon'
 import { TERMINAL_HTTP_URL_REGEX } from '../../../../shared/terminal/links/terminal-http-url-extraction'
 import type { TerminalLeafId } from '../../../../shared/workspace-layout/stable-pane-id'
 import type { DragReorderCallbacks, DragReorderState } from './pane-drag-reorder'
@@ -115,6 +116,14 @@ export function createPaneDOM(
         terminal,
         () => resolveForgeReferenceTarget(id),
         linkHandlers
+      )
+    )
+  }
+  if (options.onLinkClick) {
+    // Loaded addons are disposed with the terminal, so its decorations cannot outlive the pane.
+    terminal.loadAddon(
+      new TerminalLinkRestColorAddon(
+        resolveForgeReferenceTarget ? () => resolveForgeReferenceTarget(id) : null
       )
     )
   }
