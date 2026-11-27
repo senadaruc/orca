@@ -1,11 +1,9 @@
-import { toast } from 'sonner'
 import type { ManagedPane } from '@/lib/pane-manager/pane-manager-types'
-import { executePluginCommand } from '@/lib/plugin-command-execution'
+import { executePluginCommand, toastPluginCommandFailure } from '@/lib/plugin-command-execution'
 import {
   resolvePluginPrimaryLinkItem,
   type ActivePluginTerminalMenuItem
 } from '@/store/plugin-menu-items'
-import { translate } from '@/i18n/i18n'
 import { makePaneKey } from '../../../../shared/workspace-layout/stable-pane-id'
 import {
   buildPluginTerminalMenuArgs,
@@ -62,9 +60,7 @@ export function runPluginTerminalMenuItem(
         })
       )
     )
-    .catch(() => {
-      toast.error(translate('auto.App.pluginCommandFailed', 'Could not run the plugin command.'))
-    })
+    .catch(toastPluginCommandFailure)
 }
 
 type PluginTerminalLinkRunnerDeps = Pick<

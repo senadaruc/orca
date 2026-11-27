@@ -1,8 +1,6 @@
-import { toast } from 'sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PluginDeclarativeIconGlyph } from '@/components/plugins/declarative/plugin-declarative-icons'
-import { executePluginCommand } from '@/lib/plugin-command-execution'
-import { translate } from '@/i18n/i18n'
+import { executePluginCommand, toastPluginCommandFailure } from '@/lib/plugin-command-execution'
 import { useAppStore } from '@/store'
 import { pluginCommandUnavailableReason } from '@/components/plugins/page/plugin-contribution-action-availability'
 import {
@@ -17,9 +15,7 @@ function runItemCommand(item: ActivePluginStatusBarItem): void {
   if (!item.command) {
     return
   }
-  void executePluginCommand(item.command, 'plugin-palette').catch(() => {
-    toast.error(translate('auto.App.pluginCommandFailed', 'Could not run the plugin command.'))
-  })
+  void executePluginCommand(item.command, 'plugin-palette').catch(toastPluginCommandFailure)
 }
 
 function PluginStatusBarItem({
