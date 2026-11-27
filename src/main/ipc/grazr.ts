@@ -7,8 +7,9 @@ import { z } from 'zod'
 import type { GrazrApi, GrazrPoolApi } from '../../shared/grazr-api-types'
 import { grazrHostKey, GrazrHostRefSchema } from '../../shared/grazr-host'
 import {
-  GRAZR_POOL_FIELDS,
+  GRAZR_POOL_HOST_FIELDS,
   GRAZR_POOL_KEY_STORES,
+  GRAZR_POOL_SHARED_FIELDS,
   GrazrPoolLabelSchema,
   GrazrPoolSettingSchema
 } from '../../shared/grazr-pool-fields'
@@ -42,14 +43,27 @@ const SetAccountsArgs = HostArgs.extend({ names: z.array(z.string().min(1)) }).s
 const EnrolCommandArgs = HostArgs.extend({
   purpose: z.enum(['account', 'organization']).optional()
 }).strict()
+const OrganizationKey = z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/)
 const PoolSetArgs = z
-  .object({
-    host: GrazrHostRefSchema,
-    label: GrazrPoolLabelSchema,
-    field: z.enum(GRAZR_POOL_FIELDS),
-    value: z.string().max(200)
-  })
-  .strict()
+  .discriminatedUnion('scope', [
+    z
+      .object({
+        scope: z.literal('host'),
+        host: GrazrHostRefSchema,
+        label: GrazrPoolLabelSchema,
+        field: z.enum(GRAZR_POOL_HOST_FIELDS),
+        value: z.string().max(200)
+      })
+      .strict(),
+    z
+      .object({
+        scope: z.literal('all'),
+        organizationKey: OrganizationKey,
+        field: z.enum(GRAZR_POOL_SHARED_FIELDS),
+        value: z.string().max(200)
+      })
+      .strict()
+  ])
   .refine(
     (args) => GrazrPoolSettingSchema.safeParse({ field: args.field, value: args.value }).success,
     { message: 'Not a value this field takes' }
@@ -58,12 +72,7 @@ const PoolRemoveArgs = z.discriminatedUnion('scope', [
   z
     .object({ scope: z.literal('host'), host: GrazrHostRefSchema, label: GrazrPoolLabelSchema })
     .strict(),
-  z
-    .object({
-      scope: z.literal('all'),
-      organizationKey: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/)
-    })
-    .strict()
+  z.object({ scope: z.literal('all'), organizationKey: OrganizationKey }).strict()
 ])
 const PoolSendKeysArgs = z
   .object({

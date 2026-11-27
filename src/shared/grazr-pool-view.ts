@@ -93,9 +93,17 @@ const cents = (usd: number): number => Math.round(usd * 100)
 
 type Group = { members: { reading: GrazrPoolHostReading; organization: GrazrPoolOrganization }[] }
 
-// As the engine's orgs.match: the organization id when both know one, else the fingerprint,
-// unless the two name different organization ids.
-function sameOrganization(a: GrazrPoolOrganization, b: GrazrPoolOrganization): boolean {
+export type GrazrPoolOrganizationIdentity = Pick<
+  GrazrPoolOrganization,
+  'organization_id' | 'fingerprint'
+>
+
+/** As the engine's orgs.match: the organization id when both know one, else the fingerprint,
+ *  unless the two name different organization ids. */
+export function sameGrazrPoolOrganization(
+  a: GrazrPoolOrganizationIdentity,
+  b: GrazrPoolOrganizationIdentity
+): boolean {
   if (a.organization_id !== null && b.organization_id !== null) {
     return a.organization_id === b.organization_id
   }
@@ -214,7 +222,9 @@ export function buildGrazrPoolView(
     }
     for (const organization of reading.reading.pool?.organizations ?? []) {
       const group = groups.find((candidate) =>
-        candidate.members.some((member) => sameOrganization(member.organization, organization))
+        candidate.members.some((member) =>
+          sameGrazrPoolOrganization(member.organization, organization)
+        )
       )
       if (group) {
         group.members.push({ reading, organization })

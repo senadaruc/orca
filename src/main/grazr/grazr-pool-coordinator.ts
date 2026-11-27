@@ -4,13 +4,13 @@ import { translateMain } from '../i18n/main-i18n'
 import { grazrOrgArgs } from './grazr-engine-command'
 import { grazrJsonReply } from './grazr-engine-outcome'
 import { supportsPool } from './grazr-engine-version'
-import { buildGrazrPoolMergeDocument } from './grazr-pool-ledger-merge'
+import { planGrazrPoolMerge, type GrazrPoolMergeProblem } from './grazr-pool-ledger-merge'
 import { redactGrazrKeys } from './grazr-pool-key-document'
 import type { GrazrService } from './grazr-service'
 import type { GrazrSyncDeviceRef } from './grazr-sync-devices'
 
 // Keeps every host's credit pool on the same spend: a round each interval, and one after any pool
-// change Orca makes, hands every host the merge entries of all of them (`org merge --stdin`). Each
+// change Orca makes, hands every host the other hosts' checked entries (`org merge --stdin`). Each
 // engine keeps its own count and takes the larger of every other host's, so the rounds converge.
 
 export type GrazrPoolCoordinatorDeps = {
@@ -28,11 +28,35 @@ const MergeReplySchema = z.union([
   z.object({ ok: z.literal(false), error: z.string().catch('') })
 ])
 
+function describeMergeProblem(problem: GrazrPoolMergeProblem): string {
+  switch (problem.kind) {
+    case 'malformed':
+      return translateMain(
+        'grazr.main.poolEntryMalformed',
+        'Orca left out figures from this host that are not in the form the engine writes{{labels}}.',
+        { labels: problem.labels.length > 0 ? ` (${problem.labels.join(', ')})` : '' }
+      )
+    case 'no-host-id':
+      return translateMain(
+        'grazr.main.poolNoHostId',
+        'This host names no pool host id, so Orca does not pass on its spend.'
+      )
+    case 'shared-host-id':
+      return translateMain(
+        'grazr.main.poolSharedHostId',
+        'This host has the same pool host id as {{hosts}}, as if its Grazr state were copied, so Orca does not pass on its spend.',
+        { hosts: problem.withHosts.join(', ') }
+      )
+  }
+}
+
 export class GrazrPoolCoordinator {
   // Hosts seen with organizations this session: one that drops out makes the totals uncertain.
   private readonly seenWithPool = new Set<string>()
   private readonly lastPushed = new Map<string, string>()
-  private readonly problems = new Map<string, string>()
+  private readonly pushProblems = new Map<string, string>()
+  // What the last round left out of a host's own entries, and why.
+  private entryProblems = new Map<string, string>()
   private loopCancel: (() => void) | null = null
   private running = false
   private runAgain = false
@@ -89,7 +113,10 @@ export class GrazrPoolCoordinator {
       hostLabel: device.name,
       host: device.host,
       local: device.host.kind === 'local',
-      mergeProblem: this.problems.get(device.key) ?? null
+      mergeProblem:
+        [this.pushProblems.get(device.key), this.entryProblems.get(device.key)]
+          .filter((problem) => problem !== undefined)
+          .join(' ') || null
     }
     let unreachable: string
     try {
@@ -148,25 +175,43 @@ export class GrazrPoolCoordinator {
         : []
     )
     if (targets.length === 0 || reachable.length < 2) {
+      this.entryProblems = new Map()
       return
     }
-    const document = buildGrazrPoolMergeDocument(targets.map((target) => target.pool))
-    if (document === null) {
-      return
-    }
-    const text = JSON.stringify(document)
+    const plan = planGrazrPoolMerge(
+      targets.map(({ reading, pool }) => ({
+        hostKey: reading.hostKey,
+        hostLabel: reading.hostLabel,
+        local: reading.local,
+        hostId: pool.host_id,
+        organizations: pool.organizations
+      }))
+    )
+    this.entryProblems = new Map(
+      [...plan.problems].map(([hostKey, problems]) => [
+        hostKey,
+        problems.map(describeMergeProblem).join(' ')
+      ])
+    )
     await Promise.all(
       targets.map(async ({ reading }) => {
+        const document = plan.documents.get(reading.hostKey)
+        if (document === undefined) {
+          this.lastPushed.delete(reading.hostKey)
+          this.pushProblems.delete(reading.hostKey)
+          return
+        }
+        const text = JSON.stringify(document)
         if (this.disposed || this.lastPushed.get(reading.hostKey) === text) {
           return
         }
         const problem = await this.push(reading, text)
         if (problem === null) {
           this.lastPushed.set(reading.hostKey, text)
-          this.problems.delete(reading.hostKey)
+          this.pushProblems.delete(reading.hostKey)
         } else {
           this.lastPushed.delete(reading.hostKey)
-          this.problems.set(reading.hostKey, problem)
+          this.pushProblems.set(reading.hostKey, problem)
         }
       })
     )

@@ -4,7 +4,12 @@ import type {
   GrazrPoolHostActionResult
 } from '../../shared/grazr-api-types'
 import type { GrazrHostRef } from '../../shared/grazr-host'
-import { GrazrPoolLabelSchema, GrazrPoolSettingSchema } from '../../shared/grazr-pool-fields'
+import {
+  GrazrPoolLabelSchema,
+  GrazrPoolSettingSchema,
+  type GrazrPoolHostField,
+  type GrazrPoolSharedField
+} from '../../shared/grazr-pool-fields'
 import { buildGrazrPoolView } from '../../shared/grazr-pool-view'
 import { translateMain } from '../i18n/main-i18n'
 import type { GrazrPoolCoordinator } from './grazr-pool-coordinator'
@@ -35,55 +40,88 @@ export function createGrazrPoolApi(deps: GrazrPoolApiDeps): GrazrPoolApi {
     }
   }
 
-  async function removeOn(host: GrazrHostRef, label: string): Promise<GrazrPoolHostActionResult> {
+  // Why: a label read from a host is checked like one a person typed before it reaches that engine.
+  async function onPoolLabel(
+    host: GrazrHostRef,
+    label: string,
+    unusable: string,
+    task: () => Promise<GrazrActionResult>
+  ): Promise<GrazrPoolHostActionResult> {
     if (!GrazrPoolLabelSchema.safeParse(label).success) {
-      const message = translateMain(
+      return { host, hostLabel: '', label, result: { ok: false, message: unusable } }
+    }
+    const { hostLabel, result } = await onPoolHost(host, task)
+    return { host, hostLabel, label, result }
+  }
+
+  const removeOn = (host: GrazrHostRef, label: string): Promise<GrazrPoolHostActionResult> =>
+    onPoolLabel(
+      host,
+      label,
+      translateMain(
         'grazr.main.poolLabelUnusable',
         'The label {{label}} cannot be removed from Orca; rename it on that host first.',
         { label }
-      )
-      return { host, hostLabel: '', label, result: { ok: false, message } }
-    }
-    const { hostLabel, result } = await onPoolHost(host, () =>
-      deps.grazr.removePoolOrganization(host, label)
+      ),
+      () => deps.grazr.removePoolOrganization(host, label)
     )
-    return { host, hostLabel, label, result }
+
+  function setOn(
+    host: GrazrHostRef,
+    label: string,
+    field: GrazrPoolHostField | GrazrPoolSharedField,
+    value: string
+  ): Promise<GrazrPoolHostActionResult> {
+    const setting = GrazrPoolSettingSchema.safeParse({ field, value })
+    if (!setting.success) {
+      const message = translateMain(
+        'grazr.main.poolBadValue',
+        '{{value}} is not a valid {{field}}.',
+        { value, field }
+      )
+      return Promise.resolve({ host, hostLabel: '', label, result: { ok: false, message } })
+    }
+    return onPoolLabel(
+      host,
+      label,
+      translateMain(
+        'grazr.main.poolLabelUnsettable',
+        'The label {{label}} cannot be changed from Orca; rename it on that host first.',
+        { label }
+      ),
+      () => deps.grazr.setPoolField(host, label, setting.data)
+    )
+  }
+
+  // Every host that has the organization now, each by its own label.
+  async function organizationHosts(
+    organizationKey: string
+  ): Promise<{ host: GrazrHostRef; label: string }[]> {
+    const view = buildGrazrPoolView(await deps.coordinator.readHosts(), deps.now())
+    return view.organizations.find((candidate) => candidate.key === organizationKey)?.hosts ?? []
   }
 
   return {
     async poolGet() {
       return buildGrazrPoolView(await deps.coordinator.readHosts(), deps.now())
     },
-    async poolSet({ host, label, field, value }) {
-      const setting = GrazrPoolSettingSchema.safeParse({ field, value })
-      if (!setting.success) {
-        return {
-          ok: false,
-          message: translateMain('grazr.main.poolBadValue', '{{value}} is not a valid {{field}}.', {
-            value,
-            field
-          })
-        }
-      }
-      const { result } = await onPoolHost(host, () =>
-        deps.grazr.setPoolField(host, label, setting.data)
+    async poolSet(request) {
+      const targets =
+        request.scope === 'host'
+          ? [{ host: request.host, label: request.label }]
+          : await organizationHosts(request.organizationKey)
+      const results = await Promise.all(
+        targets.map(({ host, label }) => setOn(host, label, request.field, request.value))
       )
       deps.coordinator.kick()
-      return result
+      return results
     },
     async poolRemove(request) {
-      let results: GrazrPoolHostActionResult[]
-      if (request.scope === 'host') {
-        results = [await removeOn(request.host, request.label)]
-      } else {
-        const view = buildGrazrPoolView(await deps.coordinator.readHosts(), deps.now())
-        const organization = view.organizations.find(
-          (candidate) => candidate.key === request.organizationKey
-        )
-        results = await Promise.all(
-          (organization?.hosts ?? []).map((entry) => removeOn(entry.host, entry.label))
-        )
-      }
+      const targets =
+        request.scope === 'host'
+          ? [{ host: request.host, label: request.label }]
+          : await organizationHosts(request.organizationKey)
+      const results = await Promise.all(targets.map(({ host, label }) => removeOn(host, label)))
       deps.coordinator.kick()
       return results
     },

@@ -9,18 +9,14 @@ export const GrazrPoolLabelSchema = z
   .regex(/^[A-Za-z0-9_-]{1,40}$/)
   .refine((label) => !label.startsWith('-'))
 
-/** Exactly the fields `org set` takes. */
-export const GRAZR_POOL_FIELDS = [
-  'grant',
-  'renews-day',
-  'reserve',
-  'remaining',
-  'account',
-  'empty',
-  'enabled',
-  'label'
-] as const
-export type GrazrPoolField = (typeof GRAZR_POOL_FIELDS)[number]
+// Together, exactly the fields `org set` takes.
+/** The same on every host of an organization: Orca sets them on each, and a merge spreads only
+ *  this computer's. */
+export const GRAZR_POOL_SHARED_FIELDS = ['grant', 'renews-day', 'remaining'] as const
+/** Each host's own. */
+export const GRAZR_POOL_HOST_FIELDS = ['reserve', 'account', 'empty', 'enabled', 'label'] as const
+export type GrazrPoolSharedField = (typeof GRAZR_POOL_SHARED_FIELDS)[number]
+export type GrazrPoolHostField = (typeof GRAZR_POOL_HOST_FIELDS)[number]
 
 export const GRAZR_POOL_KEY_STORES = ['keychain', 'file'] as const
 export type GrazrPoolKeyStore = (typeof GRAZR_POOL_KEY_STORES)[number]

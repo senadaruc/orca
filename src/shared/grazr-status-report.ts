@@ -101,7 +101,7 @@ const PoolOrganizationSchema = z.object({
   updated_at: time,
   settings_updated_at: time,
   auto_reload_attested_at: time,
-  // Kept whole and opaque: the merge document carries it to the other hosts unchanged.
+  // Opaque here: main checks it strictly before any of it reaches another host.
   merge: z.record(z.string(), z.unknown()).nullable().catch(null)
 })
 
@@ -157,8 +157,6 @@ const ReportSchema = z.object({
 export type GrazrStatusReport = z.infer<typeof ReportSchema>
 export type GrazrPool = z.infer<typeof PoolSchema>
 export type GrazrPoolOrganization = z.infer<typeof PoolOrganizationSchema>
-/** One `pool.organizations[*].merge` entry, as the engine wrote it. */
-export type GrazrPoolMergeEntry = Record<string, unknown>
 export type GrazrStatusAccount = z.infer<typeof AccountSchema>
 export type GrazrSnapshotEntry = z.infer<typeof SnapshotEntrySchema>
 export type GrazrPlan = z.infer<typeof PlanSchema>

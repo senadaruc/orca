@@ -1,5 +1,9 @@
 import type { GrazrHostRef } from './grazr-host'
-import type { GrazrPoolField, GrazrPoolKeyStore } from './grazr-pool-fields'
+import type {
+  GrazrPoolHostField,
+  GrazrPoolKeyStore,
+  GrazrPoolSharedField
+} from './grazr-pool-fields'
 import type { GrazrPoolView } from './grazr-pool-view'
 import type { GrazrStatusReport } from './grazr-status-report'
 import type { GrazrSyncSnapshot } from './grazr-sync-types'
@@ -64,13 +68,11 @@ export type GrazrSyncApi = {
   onSyncStateChanged(callback: (snapshot: GrazrSyncSnapshot) => void): () => void
 }
 
-export type GrazrPoolSetRequest = {
-  host: GrazrHostRef
-  /** That host's label for the organization. */
-  label: string
-  field: GrazrPoolField
-  value: string
-}
+/** A host's own field on that host, by its label; a shared field on every host that has the
+ *  organization (GrazrPoolOrganizationView.key), since a merge spreads only this computer's. */
+export type GrazrPoolSetRequest =
+  | { scope: 'host'; host: GrazrHostRef; label: string; field: GrazrPoolHostField; value: string }
+  | { scope: 'all'; organizationKey: string; field: GrazrPoolSharedField; value: string }
 
 /** One host by its own label, or every host that has the organization (GrazrPoolOrganizationView.key). */
 export type GrazrPoolRemoveRequest =
@@ -138,7 +140,7 @@ export type GrazrPoolSendKeysResult = {
 /** The API credit pool across every host, kept by the main process. */
 export type GrazrPoolApi = {
   poolGet(): Promise<GrazrPoolView>
-  poolSet(request: GrazrPoolSetRequest): Promise<GrazrActionResult>
+  poolSet(request: GrazrPoolSetRequest): Promise<GrazrPoolHostActionResult[]>
   poolRemove(request: GrazrPoolRemoveRequest): Promise<GrazrPoolHostActionResult[]>
   poolSendKeys(request: GrazrPoolSendKeysRequest): Promise<GrazrPoolSendKeysResult>
   /** Installs the `grazr` command on that host, for `grazr run`. */
