@@ -9,6 +9,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { pluginRuntimeRpc } from './plugin-runtime-rpc'
 import { pluginAgentSessionCatalog } from './plugin-agent-session-catalog'
 import type { PluginRuntimeRpc } from './workers/plugin-host-workspace-method-bindings'
+import type { PluginPairedServers } from './workers/plugin-host-server-routing'
 import {
   pluginTerminalTitle,
   projectPluginWorkspaceContext,
@@ -26,7 +27,7 @@ type PluginEvents = {
 
 type RuntimeDelegateSource = Omit<
   PluginRuntimeDelegate,
-  'listAgentStatuses' | 'callRuntime' | 'agentSessions'
+  'listAgentStatuses' | 'callRuntime' | 'agentSessions' | 'pairedServers'
 >
 
 const WORKSPACE_CHANGE_DEBOUNCE_MS = 150
@@ -51,12 +52,14 @@ export function pluginRuntimeDelegate(
 export function bindPluginRuntime(
   service: PluginService,
   runtime: OrcaRuntimeService,
-  hookServer: { getStatusSnapshot(): readonly PluginAgentStatusRow[] }
+  hookServer: { getStatusSnapshot(): readonly PluginAgentStatusRow[] },
+  pairedServers?: PluginPairedServers
 ): PluginRuntimeDelegate {
   const statuses = () => hookServer.getStatusSnapshot()
   const delegate: PluginRuntimeDelegate = {
     ...pluginRuntimeDelegate(runtime, statuses, pluginRuntimeRpc(runtime)),
-    agentSessions: pluginAgentSessionCatalog(runtime)
+    agentSessions: pluginAgentSessionCatalog(runtime),
+    ...(pairedServers ? { pairedServers } : {})
   }
   service.setRuntimeDelegate(delegate)
   installPluginHookRunner(service, runtime)

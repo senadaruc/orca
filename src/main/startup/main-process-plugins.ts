@@ -38,7 +38,6 @@ import { rebuildSystemTrayMenu } from '../tray/system-tray'
 import { logStartupMilestone } from './startup-diagnostics'
 import { agentHookServer } from '../agent-hooks/server'
 import {
-  bindPluginRuntime,
   createPluginAgentStatusForwarder,
   watchPluginWorkspaceContext
 } from '../plugins/plugin-runtime-binding'
@@ -47,6 +46,7 @@ import { mainProcessState as state } from './main-process-state'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { PluginStatusBarState } from '../plugins/status-bar/plugin-status-bar-state'
 import { createDesktopPluginAppearance } from '../plugins/appearance/desktop-plugin-appearance'
+import { bindDesktopPluginRuntime } from '../plugins/plugin-paired-servers'
 
 const PLUGIN_AUTO_UPDATE_STARTUP_DELAY_MS = 60_000
 // Why: the official catalog fetch must not compete with first paint; opening the marketplace seeds sooner.
@@ -240,7 +240,7 @@ export async function initializeMainProcessPlugins(runtime: OrcaRuntimeService):
     }
   })
   // Bound here, not in the IPC handlers: a headless serve never opens a window to register them.
-  const pluginDelegate = bindPluginRuntime(pluginService, runtime, agentHookServer)
+  const pluginDelegate = bindDesktopPluginRuntime(pluginService, runtime, agentHookServer)
   bindPluginRpcServices(store, pluginService, {
     marketplace: state.pluginMarketplaceService,
     installer: state.pluginMarketplaceInstaller

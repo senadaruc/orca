@@ -1574,7 +1574,8 @@
             "settings:own",
             "appearance:write",
             "session:read",
-            "session:write"
+            "session:write",
+            "workspace:git"
           ],
           "description": "Capability granted on user consent.",
           "x-orca-since": "1.4.160",
@@ -1591,7 +1592,8 @@
             "settings:own": "1.4.160",
             "appearance:write": "1.4.249",
             "session:read": "1.4.254",
-            "session:write": "1.4.254"
+            "session:write": "1.4.254",
+            "workspace:git": "1.4.254"
           }
         }
       },

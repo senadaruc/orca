@@ -193,7 +193,7 @@ An item in one of Orca’s menus, shown under the plugin’s name. Requires the 
 
 A host API the plugin may call once the user consents.
 
-- `kind` (one of workspace:read, workspace:write, agent:read, agent:launch, terminal:send, terminal:read, notifications:show, storage:own, secrets:own, settings:own, appearance:write, session:read, session:write, required, since 1.4.160): Capability granted on user consent.
+- `kind` (one of workspace:read, workspace:write, agent:read, agent:launch, terminal:send, terminal:read, notifications:show, storage:own, secrets:own, settings:own, appearance:write, session:read, session:write, workspace:git, required, since 1.4.160): Capability granted on user consent.
 
 ## Screenshot
 

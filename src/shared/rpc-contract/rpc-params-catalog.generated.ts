@@ -294,6 +294,7 @@ import {
   GitTargetedRemote,
   WorktreeSelector as WorktreeSelectorOfGitParams
 } from './git-params'
+import { GitRunSteps } from './git-step-params'
 import { BindableAccounts, ValidateAccountBinding } from './github-account-binding-params'
 import { UploadGitHubAttachment } from './github-attachment-params'
 import { CreateIssue, Issue, IssueComment, UpdateIssue } from './github-issue-params'
@@ -1104,6 +1105,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'git.remoteCommitUrl': GitRemoteCommitUrl,
   'git.remoteFileUrl': GitRemoteFileUrl,
   'git.resolveConflict': GitResolveConflict,
+  'git.runSteps': GitRunSteps,
   'git.stage': GitFilePath,
   'git.status': GitStatusParams,
   'git.submoduleStatus': GitSubmoduleStatus,

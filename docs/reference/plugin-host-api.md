@@ -33,13 +33,14 @@ Methods whose capability is `none` need no capability but still need the plugin 
 | [`statusBar.update`](#statusbarupdate) | none | worker | no | 1.2 | Changes one of the plugin's `contributes.statusBarItems` (named by `id`): fields given replace their current value, `visible: false` hides it. Desktop app only; lasts until Orca restarts, and is hidden while the plugin is disabled. A plugin with `main` and status bar items has its worker started when it is enabled and kept running while it stays enabled, so a worker can poll and update its items without an event or a hook. |
 | [`appearance.read`](#appearanceread) | `appearance:write` | worker | no | 1.4 | Reads the current desktop appearance revision for a conditional update. |
 | [`appearance.apply`](#appearanceapply) | `appearance:write` | worker | yes | 1.4 | Publishes owned app/editor and terminal colors and selects them in the desktop. Returns publication, not renderer acknowledgement. |
-| [`workspace.list`](#workspacelist) | `workspace:read` | worker | no | 1.3 | Lists every workspace, Git worktrees and folders, on every host Orca reaches. |
+| [`workspace.list`](#workspacelist) | `workspace:read` | worker | no | 1.3 | Lists every workspace, Git worktrees and folders, on this machine and the worktrees of every paired Orca server that answers within 5 seconds (ids carry the host); servers that do not are named in `unreachableHosts`. |
 | [`workspace.open`](#workspaceopen) | `workspace:write` | worker | yes | 1.3 | Shows a workspace in Orca, as clicking it in the sidebar does; a folder workspace needs the desktop app. |
 | [`terminal.create`](#terminalcreate) | `terminal:send` | worker | yes | 1.3 | Opens a terminal in a workspace, optionally running a command, in the background. |
 | [`terminal.read`](#terminalread) | `terminal:read` | worker | no | 1.3 | Reads a terminal's newest output as plain text, at most 2000 lines. |
 | [`agent.launch`](#agentlaunch) | `agent:launch` | worker | yes | 1.3 | Starts an agent's CLI in a new terminal of a workspace, in the background, and returns as soon as it starts; a `prompt` is sent once the agent is ready. |
 | [`editor.open`](#editoropen) | `workspace:write` | worker | yes | 1.3 | Opens a file of a workspace in an editor tab of Orca's window; desktop app only. `workspace.open` shows the workspace. |
 | [`commands.run`](#commandsrun) | `workspace:write` | worker | yes | 1.3 | Runs one of Orca's built-in actions in its window, never a plugin's replacement of it; desktop app only. |
+| [`workspace.runGitSteps`](#workspacerungitsteps) | `workspace:git` | worker | yes | 1.5 | Runs git steps in a workspace's folder on the host that owns it (this machine, WSL or a paired Orca server over SSH), in order, stopping at the first that fails. Only allowlisted subcommands and arguments run: reads, a temporary-index capture (`read-tree`, `add`, `write-tree`, `commit-tree`), `fetch` into private refs, `push` of a commit to `refs/handover/*` or `refs/heads/handover/*`, `update-ref -d` of a private ref, `restore --worktree`, and `config --get` of remote, branch and user keys. Paths stay inside the workspace, no hook runs, remote URLs come back without credentials, and a repository whose own config names an SSH command, credential helper or filter is refused. Audit-logged with the subcommands only. |
 | [`sessions.list`](#sessionslist) | `session:read` | worker | no | 1.5 | Lists the agent chats this Orca's journal keeps, local and SSH, at most 500. |
 | [`sessions.read`](#sessionsread) | `session:read` | worker | no | 1.5 | Reads a page of an agent chat's journal, 40 rows by default; `agent.session.changed` names the cursor to read after. |
 | [`sessions.send`](#sessionssend) | `session:write` | worker | yes | 1.5 | Sends a message to an agent chat as if typed there, queued behind a running turn; at most 32 KiB. Audit-logged without its text. |
@@ -217,10 +218,10 @@ Publishes owned app/editor and terminal colors and selects them in the desktop. 
 
 ### `workspace.list`
 
-Lists every workspace, Git worktrees and folders, on every host Orca reaches.
+Lists every workspace, Git worktrees and folders, on this machine and the worktrees of every paired Orca server that answers within 5 seconds (ids carry the host); servers that do not are named in `unreachableHosts`.
 
 ```ts
-(params?: {}) => { workspaces: { id: string; kind: "worktree" | "folder"; name: string; path: string; branch: string | null; hostId: string | null }[]; truncated: boolean }
+(params?: {}) => { workspaces: { id: string; kind: "worktree" | "folder"; name: string; path: string; branch: string | null; hostId: string | null; repoId: string | null }[]; truncated: boolean; unreachableHosts?: string[] }
 ```
 
 ### `workspace.open`
@@ -269,6 +270,14 @@ Runs one of Orca's built-in actions in its window, never a plugin's replacement 
 
 ```ts
 (params: { action: "worktree.history.back" | "worktree.history.forward" | "sidebar.left.toggle" | "sidebar.sleepingWorkspaces.toggle" | "floatingWorkspace.maximize" | "tab.rename" | "workspace.rename" | "workspace.openBoard" | "view.tasks" | "sidebar.right.toggle" | "sidebar.explorer.toggle" | "sidebar.search.toggle" | "sidebar.sourceControl.toggle" | "sidebar.checks.toggle" | "sidebar.ports.toggle" }) => { ran: true }
+```
+
+### `workspace.runGitSteps`
+
+Runs git steps in a workspace's folder on the host that owns it (this machine, WSL or a paired Orca server over SSH), in order, stopping at the first that fails. Only allowlisted subcommands and arguments run: reads, a temporary-index capture (`read-tree`, `add`, `write-tree`, `commit-tree`), `fetch` into private refs, `push` of a commit to `refs/handover/*` or `refs/heads/handover/*`, `update-ref -d` of a private ref, `restore --worktree`, and `config --get` of remote, branch and user keys. Paths stay inside the workspace, no hook runs, remote URLs come back without credentials, and a repository whose own config names an SSH command, credential helper or filter is refused. Audit-logged with the subcommands only.
+
+```ts
+(params: { workspaceId: string; steps: { args: string[]; stdin?: string }[]; tempIndex?: boolean; timeoutMs?: number }) => { steps: { subcommand: string; exitCode: number | null; stdout: string; stderr: string; truncated: boolean; timedOut: boolean }[]; completed: boolean }
 ```
 
 ### `sessions.list`

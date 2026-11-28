@@ -31,13 +31,18 @@ const workspaceListResult = z.object({
         /** The path on the host that owns it, which may be WSL or an SSH machine. */
         path: z.string().max(ID_MAX),
         branch: z.string().max(512).nullable(),
-        /** The execution host; null for this machine on hosts that do not record one. */
-        hostId: z.string().max(ID_MAX).nullable()
+        /** The execution host: `local`, `ssh:<target>`, or `runtime:<server>` for a paired Orca
+         *  server (SSH-managed, direct or WSL); null for this machine on hosts that record none. */
+        hostId: z.string().max(ID_MAX).nullable(),
+        /** The project, as `orca worktree create --repo id:<repoId>` takes it on that host. */
+        repoId: z.string().max(ID_MAX).nullable()
       })
     )
     .max(PLUGIN_WORKSPACE_LIST_LIMIT),
   /** More workspaces exist than the list holds. */
-  truncated: z.boolean()
+  truncated: z.boolean(),
+  /** Paired servers (`runtime:<server>`) that were down or did not answer in time. */
+  unreachableHosts: z.array(z.string().max(ID_MAX)).optional()
 })
 
 const workspaceOpenParams = z.strictObject({ workspaceId })
@@ -105,7 +110,8 @@ const commandsRunResult = z.object({ ran: z.literal(true) })
 
 export const PLUGIN_WORKSPACE_ACTIONS_API = {
   'workspace.list': spec({
-    summary: 'Lists every workspace, Git worktrees and folders, on every host Orca reaches.',
+    summary:
+      'Lists every workspace, Git worktrees and folders, on this machine and the worktrees of every paired Orca server that answers within 5 seconds (ids carry the host); servers that do not are named in `unreachableHosts`.',
     since: 3,
     scope: 'any-workspace',
     capability: 'workspace:read',

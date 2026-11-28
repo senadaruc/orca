@@ -25,7 +25,8 @@ export const PLUGIN_CAPABILITY_KINDS = [
   'settings:own',
   'appearance:write',
   'session:read',
-  'session:write'
+  'session:write',
+  'workspace:git'
 ] as const
 
 export type PluginCapabilityKind = (typeof PLUGIN_CAPABILITY_KINDS)[number]
@@ -44,7 +45,8 @@ export const PLUGIN_CAPABILITY_SINCE: Record<PluginCapabilityKind, string> = {
   'settings:own': PLUGIN_SCHEMA_SINCE_V1,
   'appearance:write': PLUGIN_APPEARANCE_SINCE,
   'session:read': PLUGIN_SESSIONS_SINCE,
-  'session:write': PLUGIN_SESSIONS_SINCE
+  'session:write': PLUGIN_SESSIONS_SINCE,
+  'workspace:git': PLUGIN_SESSIONS_SINCE
 }
 
 /** Format 1 capability names and what each now grants. `events:subscribe` split by event domain. */
@@ -86,7 +88,9 @@ export const PLUGIN_CAPABILITY_DESCRIPTIONS: Record<PluginCapabilityKind, string
   'session:read':
     'Read your agent chats, local and SSH, including their messages, tool output and Claude transcripts, and get notified when they change',
   'session:write':
-    'Send messages to your agent chats, local and SSH, and open chats handed over to you, resuming their Claude transcripts'
+    'Send messages to your agent chats, local and SSH, and open chats handed over to you, resuming their Claude transcripts',
+  'workspace:git':
+    'Run git commands in your workspaces on the hosts they live on, local and SSH, including push and fetch with your git credentials'
 }
 
 /** Canonicalize order, duplicates and field order so equivalent grants preserve consent across manifest formatting changes. */

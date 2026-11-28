@@ -13,13 +13,16 @@ import type { PluginHostServices } from './plugin-host-method-bindings'
 import { PluginHostCallError } from './plugin-host-call-scope'
 import type { PluginHostRendererActions } from '../view/plugin-host-renderer-actions'
 import { folderWorkspaceKey, parseWorkspaceKey } from '../../../shared/workspace-scope'
+import { LOCAL_EXECUTION_HOST_ID, toRuntimeExecutionHostId } from '../../../shared/execution-host'
+import { hostRpc, pluginServerWorkspaceId } from './plugin-host-server-routing'
 
-/** The runtime RPC the `orca` CLI calls, run in process; rejects with the runtime's error.
- *  `beforeEffect` runs right before the runtime acts, after its own waits; a throw refuses it. */
+/** The runtime RPC the `orca` CLI calls, run in process or on a paired server; rejects with the
+ *  runtime's error. `beforeEffect` runs right before the runtime acts, after its own waits; a
+ *  throw refuses it. `timeoutMs` bounds a call to a paired server. */
 export type PluginRuntimeRpc = (
   method: string,
   params: unknown,
-  options?: { signal?: AbortSignal; beforeEffect?: () => void }
+  options?: { signal?: AbortSignal; beforeEffect?: () => void; timeoutMs?: number }
 ) => Promise<unknown>
 
 const api = PLUGIN_HOST_API
@@ -87,8 +90,18 @@ export function runtimeEffect(
   method: string,
   params: unknown
 ): Promise<unknown> {
+  return hostEffect(ctx, rpc(ctx.services), method, params)
+}
+
+/** `runtimeEffect` on the runtime `call` reaches: this host's or a paired server's. */
+export function hostEffect(
+  ctx: PluginHostMethodContext,
+  call: PluginRuntimeRpc,
+  method: string,
+  params: unknown
+): Promise<unknown> {
   ctx.scope.assertActive()
-  return rpc(ctx.services)(method, params, {
+  return call(method, params, {
     ...(ctx.scope.signal ? { signal: ctx.scope.signal } : {}),
     beforeEffect: () => ctx.scope.assertActive()
   })
@@ -108,13 +121,31 @@ function branchName(branch: string | undefined): string | null {
   return name || null
 }
 
-/** What `workspace.list` answers: this host's worktrees, then its project folders. */
-export async function listPluginWorkspaces(services: PluginHostServices) {
-  const call = rpc(services)
+type ListedWorkspace = {
+  id: string
+  kind: 'worktree' | 'folder'
+  name: string
+  path: string
+  branch: string | null
+  hostId: string | null
+  repoId: string | null
+}
+
+// A paired server answering slower than this is reported unreachable rather than awaited.
+const SERVER_LIST_TIMEOUT_MS = 5000
+
+/** One host's worktrees (and, for this host, its project folders), at most `limit`. */
+async function listHostWorkspaces(
+  call: PluginRuntimeRpc,
+  environmentId: string | null,
+  limit: number
+): Promise<{ workspaces: ListedWorkspace[]; truncated: boolean }> {
+  const options = environmentId ? { timeoutMs: SERVER_LIST_TIMEOUT_MS } : {}
   const [listed, repos, folderList] = await Promise.all([
-    call('worktree.list', { limit: PLUGIN_WORKSPACE_LIST_LIMIT }),
-    call('repo.list', {}),
-    call('folderWorkspace.list', undefined)
+    call('worktree.list', { limit: Math.max(1, limit) }, options),
+    call('repo.list', {}, options),
+    // A server's project-group folders have no host-qualified key a selector would take.
+    environmentId ? { folderWorkspaces: [] } : call('folderWorkspace.list', undefined)
   ])
   const { worktrees, totalCount, truncated } = worktreeListAnswer.parse(listed)
   const folderRepos = new Set(
@@ -123,33 +154,91 @@ export async function listPluginWorkspaces(services: PluginHostServices) {
       .repos.filter((repo) => repo.kind === 'folder')
       .map((repo) => repo.id)
   )
-  const worktreeRows = worktrees.slice(0, PLUGIN_WORKSPACE_LIST_LIMIT).map((worktree) => {
+  // A server's own SSH workspaces are served by no runtime this desktop can reach.
+  const served = environmentId
+    ? worktrees.filter(
+        (worktree) => (worktree.hostId ?? LOCAL_EXECUTION_HOST_ID) === LOCAL_EXECUTION_HOST_ID
+      )
+    : worktrees
+  const worktreeRows = served.slice(0, limit).map((worktree): ListedWorkspace => {
     const folder = folderRepos.has(worktree.repoId)
     return {
-      id: worktree.identity ? `identity:${worktree.identity.key}` : worktree.id,
-      kind: folder ? ('folder' as const) : ('worktree' as const),
+      id: environmentId
+        ? pluginServerWorkspaceId(environmentId, worktree.id)
+        : worktree.identity
+          ? `identity:${worktree.identity.key}`
+          : worktree.id,
+      kind: folder ? 'folder' : 'worktree',
       name: worktree.displayName,
       path: worktree.path,
       branch: folder ? null : branchName(worktree.branch),
-      hostId: worktree.hostId ?? null
+      hostId: environmentId ? toRuntimeExecutionHostId(environmentId) : (worktree.hostId ?? null),
+      repoId: worktree.repoId
     }
   })
   // Project-group folders have no repo row; their key is what selectors take.
-  const projectFolders = folderListAnswer.parse(folderList).folderWorkspaces.map((folder) => ({
-    id: folderWorkspaceKey(folder.id),
-    kind: 'folder' as const,
-    name: folder.name,
-    path: folder.folderPath,
-    branch: null,
-    hostId: folder.executionHostId ?? null
-  }))
-  const room = PLUGIN_WORKSPACE_LIST_LIMIT - worktreeRows.length
+  const projectFolders = folderListAnswer
+    .parse(folderList)
+    .folderWorkspaces.map((folder): ListedWorkspace => ({
+      id: folderWorkspaceKey(folder.id),
+      kind: 'folder',
+      name: folder.name,
+      path: folder.folderPath,
+      branch: null,
+      hostId: folder.executionHostId ?? null,
+      repoId: null
+    }))
+  const room = limit - worktreeRows.length
   return {
-    workspaces: [...worktreeRows, ...projectFolders.slice(0, room)],
+    workspaces: [...worktreeRows, ...projectFolders.slice(0, Math.max(0, room))],
     truncated:
       truncated === true ||
-      (totalCount ?? worktrees.length) > worktreeRows.length ||
+      (totalCount ?? worktrees.length) > worktrees.length ||
+      served.length > worktreeRows.length ||
       projectFolders.length > room
+  }
+}
+
+/**
+ * What `workspace.list` answers: this host's worktrees and project folders, then the worktrees
+ * of every paired Orca server that answers now. A server that is down or slow is named in
+ * `unreachableHosts`; none is woken or started for a list.
+ */
+export async function listPluginWorkspaces(services: PluginHostServices) {
+  const servers = services.pairedServers?.list() ?? []
+  const unreachableHosts: string[] = []
+  const [local, ...answers] = await Promise.all([
+    listHostWorkspaces(rpc(services), null, PLUGIN_WORKSPACE_LIST_LIMIT),
+    ...servers.map(async (server) => {
+      const hostId = toRuntimeExecutionHostId(server.id)
+      if (!server.reachable) {
+        unreachableHosts.push(hostId)
+        return null
+      }
+      return listHostWorkspaces(
+        hostRpc(services, { kind: 'server', environmentId: server.id, hostId }),
+        server.id,
+        PLUGIN_WORKSPACE_LIST_LIMIT
+      ).catch(() => {
+        unreachableHosts.push(hostId)
+        return null
+      })
+    })
+  ])
+  const workspaces = [...local.workspaces]
+  let truncated = local.truncated
+  for (const answer of answers) {
+    if (!answer) {
+      continue
+    }
+    const room = PLUGIN_WORKSPACE_LIST_LIMIT - workspaces.length
+    workspaces.push(...answer.workspaces.slice(0, Math.max(0, room)))
+    truncated ||= answer.truncated || answer.workspaces.length > room
+  }
+  return {
+    workspaces,
+    truncated,
+    ...(unreachableHosts.length > 0 ? { unreachableHosts: unreachableHosts.sort() } : {})
   }
 }
 

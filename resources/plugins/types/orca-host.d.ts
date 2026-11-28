@@ -160,10 +160,10 @@ declare module 'orca/host' {
       result: { revision: string; themeId: string; mode: "dark" | "light"; delivery: "published" }
       surfaces: "worker"
     }
-    /** Lists every workspace, Git worktrees and folders, on every host Orca reaches. Since host API 1.3. */
+    /** Lists every workspace, Git worktrees and folders, on this machine and the worktrees of every paired Orca server that answers within 5 seconds (ids carry the host); servers that do not are named in `unreachableHosts`. Since host API 1.3. */
     "workspace.list": {
       params: Record<string, never> | undefined
-      result: { workspaces: { id: string; kind: "worktree" | "folder"; name: string; path: string; branch: string | null; hostId: string | null }[]; truncated: boolean }
+      result: { workspaces: { id: string; kind: "worktree" | "folder"; name: string; path: string; branch: string | null; hostId: string | null; repoId: string | null }[]; truncated: boolean; unreachableHosts?: string[] }
       surfaces: "worker"
     }
     /** Shows a workspace in Orca, as clicking it in the sidebar does; a folder workspace needs the desktop app. Since host API 1.3. */
@@ -200,6 +200,12 @@ declare module 'orca/host' {
     "commands.run": {
       params: { action: "worktree.history.back" | "worktree.history.forward" | "sidebar.left.toggle" | "sidebar.sleepingWorkspaces.toggle" | "floatingWorkspace.maximize" | "tab.rename" | "workspace.rename" | "workspace.openBoard" | "view.tasks" | "sidebar.right.toggle" | "sidebar.explorer.toggle" | "sidebar.search.toggle" | "sidebar.sourceControl.toggle" | "sidebar.checks.toggle" | "sidebar.ports.toggle" }
       result: { ran: true }
+      surfaces: "worker"
+    }
+    /** Runs git steps in a workspace's folder on the host that owns it (this machine, WSL or a paired Orca server over SSH), in order, stopping at the first that fails. Only allowlisted subcommands and arguments run: reads, a temporary-index capture (`read-tree`, `add`, `write-tree`, `commit-tree`), `fetch` into private refs, `push` of a commit to `refs/handover/*` or `refs/heads/handover/*`, `update-ref -d` of a private ref, `restore --worktree`, and `config --get` of remote, branch and user keys. Paths stay inside the workspace, no hook runs, remote URLs come back without credentials, and a repository whose own config names an SSH command, credential helper or filter is refused. Audit-logged with the subcommands only. Since host API 1.5. */
+    "workspace.runGitSteps": {
+      params: { workspaceId: string; steps: { args: string[]; stdin?: string }[]; tempIndex?: boolean; timeoutMs?: number }
+      result: { steps: { subcommand: string; exitCode: number | null; stdout: string; stderr: string; truncated: boolean; timedOut: boolean }[]; completed: boolean }
       surfaces: "worker"
     }
     /** Lists the agent chats this Orca's journal keeps, local and SSH, at most 500. Since host API 1.5. */

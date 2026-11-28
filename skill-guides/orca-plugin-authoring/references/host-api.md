@@ -6,7 +6,7 @@ Host API 1.5 (`"pluginApi": 1`). Call `host.call(method, params, { signal })`; a
 
 ## Methods per surface
 
-- Worker (`trusted-worker`, `main`): `orca` passed to `activate(orca)`: `workspace.readContext`, `terminal.sendText`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `agents.list`, `statusBar.update`, `appearance.read`, `appearance.apply`, `workspace.list`, `workspace.open`, `terminal.create`, `terminal.read`, `agent.launch`, `editor.open`, `commands.run`, `sessions.list`, `sessions.read`, `sessions.send`, `sessions.exportBundle`, `sessions.transferDirectory`, `sessions.importAndOpen`
+- Worker (`trusted-worker`, `main`): `orca` passed to `activate(orca)`: `workspace.readContext`, `terminal.sendText`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `agents.list`, `statusBar.update`, `appearance.read`, `appearance.apply`, `workspace.list`, `workspace.open`, `terminal.create`, `terminal.read`, `agent.launch`, `editor.open`, `commands.run`, `workspace.runGitSteps`, `sessions.list`, `sessions.read`, `sessions.send`, `sessions.exportBundle`, `sessions.transferDirectory`, `sessions.importAndOpen`
 - Panel: global `orca` in an HTML panel; `host` imported from `orca` in a components panel: `workspace.readContext`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `shell.openExternal`, `files.saveAs`, `plugin.request`, `agents.list`, `events.subscribe`
 - Custom editor: global `orca` in the editor frame: `workspace.readContext`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `shell.openExternal`, `files.saveAs`, `plugin.request`, `agents.list`, `events.subscribe`
 
@@ -111,8 +111,8 @@ HTML panels and custom editors get these CSS variables from Orca's active theme,
   `(params?: {}) => { revision: string }`
 - `appearance.apply` (capability `appearance:write`; worker; since 1.4): Publishes owned app/editor and terminal colors and selects them in the desktop. Returns publication, not renderer acknowledgement.
   `(params: { expectedRevision: string; app: string; terminal: string }) => { revision: string; themeId: string; mode: "dark" | "light"; delivery: "published" }`
-- `workspace.list` (capability `workspace:read`; worker; since 1.3): Lists every workspace, Git worktrees and folders, on every host Orca reaches.
-  `(params?: {}) => { workspaces: { id: string; kind: "worktree" | "folder"; name: string; path: string; branch: string | null; hostId: string | null }[]; truncated: boolean }`
+- `workspace.list` (capability `workspace:read`; worker; since 1.3): Lists every workspace, Git worktrees and folders, on this machine and the worktrees of every paired Orca server that answers within 5 seconds (ids carry the host); servers that do not are named in `unreachableHosts`.
+  `(params?: {}) => { workspaces: { id: string; kind: "worktree" | "folder"; name: string; path: string; branch: string | null; hostId: string | null; repoId: string | null }[]; truncated: boolean; unreachableHosts?: string[] }`
 - `workspace.open` (capability `workspace:write`; worker; since 1.3): Shows a workspace in Orca, as clicking it in the sidebar does; a folder workspace needs the desktop app.
   `(params: { workspaceId: string }) => { opened: true }`
 - `terminal.create` (capability `terminal:send`; worker; since 1.3): Opens a terminal in a workspace, optionally running a command, in the background.
@@ -125,6 +125,8 @@ HTML panels and custom editors get these CSS variables from Orca's active theme,
   `(params: { workspaceId: string; path: string }) => { opened: true }`
 - `commands.run` (capability `workspace:write`; worker; since 1.3): Runs one of Orca's built-in actions in its window, never a plugin's replacement of it; desktop app only.
   `(params: { action: "worktree.history.back" | "worktree.history.forward" | "sidebar.left.toggle" | "sidebar.sleepingWorkspaces.toggle" | "floatingWorkspace.maximize" | "tab.rename" | "workspace.rename" | "workspace.openBoard" | "view.tasks" | "sidebar.right.toggle" | "sidebar.explorer.toggle" | "sidebar.search.toggle" | "sidebar.sourceControl.toggle" | "sidebar.checks.toggle" | "sidebar.ports.toggle" }) => { ran: true }`
+- `workspace.runGitSteps` (capability `workspace:git`; worker; since 1.5): Runs git steps in a workspace's folder on the host that owns it (this machine, WSL or a paired Orca server over SSH), in order, stopping at the first that fails. Only allowlisted subcommands and arguments run: reads, a temporary-index capture (`read-tree`, `add`, `write-tree`, `commit-tree`), `fetch` into private refs, `push` of a commit to `refs/handover/*` or `refs/heads/handover/*`, `update-ref -d` of a private ref, `restore --worktree`, and `config --get` of remote, branch and user keys. Paths stay inside the workspace, no hook runs, remote URLs come back without credentials, and a repository whose own config names an SSH command, credential helper or filter is refused. Audit-logged with the subcommands only.
+  `(params: { workspaceId: string; steps: { args: string[]; stdin?: string }[]; tempIndex?: boolean; timeoutMs?: number }) => { steps: { subcommand: string; exitCode: number | null; stdout: string; stderr: string; truncated: boolean; timedOut: boolean }[]; completed: boolean }`
 - `sessions.list` (capability `session:read`; worker; since 1.5): Lists the agent chats this Orca's journal keeps, local and SSH, at most 500.
   `(params?: {}) => { sessions: { sessionId: string; agent: string; title: string | null; status: "working" | "attention" | "idle" | null; executionHostId: string; wslDistro: string | null; workspaceId: string; workspaceKind: "worktree" | "folder"; launchDirectory?: string; branch?: string; remoteUrl?: string; createdAt: number; updatedAt: number }[]; truncated: boolean }`
 - `sessions.read` (capability `session:read`; worker; since 1.5): Reads a page of an agent chat's journal, 40 rows by default; `agent.session.changed` names the cursor to read after.
@@ -174,6 +176,7 @@ List each in `contributes.hooks` (`{ "event", "onError"? }`; `main` and `trusted
 - `appearance:write` (since 1.4.249): Publish and select desktop application, editor and terminal colors
 - `session:read` (since 1.4.254): Read your agent chats, local and SSH, including their messages, tool output and Claude transcripts, and get notified when they change
 - `session:write` (since 1.4.254): Send messages to your agent chats, local and SSH, and open chats handed over to you, resuming their Claude transcripts
+- `workspace:git` (since 1.4.254): Run git commands in your workspaces on the hosts they live on, local and SSH, including push and fetch with your git credentials
 
 ## Errors
 

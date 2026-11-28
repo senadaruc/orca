@@ -8,6 +8,7 @@ import type {
   PluginSurface
 } from '../../../shared/plugins/frames/plugin-protocol'
 import type { PluginAuditLog } from '../plugin-audit-log'
+import { isSubcommand } from '../../../shared/plugins/workers/plugin-git-step-args'
 import {
   PluginHostCallError,
   UNSCOPED_PLUGIN_HOST_CALL,
@@ -147,6 +148,15 @@ function summarizeParams(method: string, params: unknown): string {
       return `session=${String(record.sessionId)} transcript=${record.includeTranscript === true}`
     case 'sessions.importAndOpen':
       return `workspace=${String(record.workspaceId)} transcript=${typeof record.transcriptPath === 'string'} briefChars=${typeof record.brief === 'string' ? record.brief.length : 0}`
+    case 'workspace.runGitSteps': {
+      const steps = Array.isArray(record.steps) ? record.steps : []
+      // Subcommand names only: arguments can hold paths, refs and messages.
+      const names = steps.map((step) => {
+        const first = isPluginJsonObject(step) && Array.isArray(step.args) ? step.args[0] : null
+        return typeof first === 'string' && isSubcommand(first) ? first : '?'
+      })
+      return `workspace=${String(record.workspaceId)} steps=${names.join(',')} tempIndex=${record.tempIndex === true}`
+    }
     case 'storage.set':
     case 'storage.delete':
     case 'secrets.set':

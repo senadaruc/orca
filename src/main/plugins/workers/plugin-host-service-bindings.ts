@@ -16,6 +16,7 @@ import type { TerminalInputKind } from '../../../shared/terminal/input/terminal-
 import { pluginTerminalTitle, type PluginAgentStatusRow } from './plugin-workspace-projection'
 import type { PluginAppearanceService } from '../appearance/plugin-appearance-service'
 import type { PluginAgentSessionCatalog } from './plugin-host-session-method-bindings'
+import type { PluginPairedServers } from './plugin-host-server-routing'
 import { pluginSessionTransferDirectory } from '../plugin-session-transfer-files'
 
 export type PluginRuntimeDelegate = {
@@ -54,6 +55,8 @@ export type PluginRuntimeDelegate = {
   callRuntime?: PluginRuntimeRpc
   /** The chats this host's journal keeps; absent where none is bound. */
   agentSessions?: PluginAgentSessionCatalog
+  /** The Orca servers this desktop is paired with; absent where none is bound. */
+  pairedServers?: PluginPairedServers
 }
 
 export function bindPluginHostServices(input: {
@@ -81,6 +84,7 @@ export function bindPluginHostServices(input: {
       : null,
     runtimeRpc: delegate.callRuntime ?? null,
     agentSessions: delegate.agentSessions ?? null,
+    pairedServers: delegate.pairedServers ?? null,
     sessionTransferDirectory: (key) => pluginSessionTransferDirectory(pluginsDataDir, key),
     renderer: input.renderer ?? null,
     resolveActiveWorktreeContext: async () => {
