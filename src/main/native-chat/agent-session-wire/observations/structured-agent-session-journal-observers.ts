@@ -1,8 +1,10 @@
 import type { AgentSessionJournal } from '../../agent-session-journal/journal-store'
+import { publishStructuredAgentSessionJournal } from './structured-agent-session-journal-publication-feed'
 
 type JournalObserver = (journal: AgentSessionJournal) => void
 
-/** Observers of a session's journal publications, row-free wakes included, outside any client stream. */
+/** Observers of a session's journal publications, row-free wakes included, outside any client stream;
+ *  every publication also reaches the host-wide feed. */
 export class StructuredAgentSessionJournalObservers {
   private readonly bySession = new Map<string, Set<JournalObserver>>()
 
@@ -27,6 +29,7 @@ export class StructuredAgentSessionJournalObservers {
         this.onFailure(sessionId, error)
       }
     }
+    publishStructuredAgentSessionJournal(sessionId, journal)
   }
 
   clear(): void {

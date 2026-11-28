@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { PLUGIN_ENUM_SINCE_KEY } from '../manifest/plugin-engine-floor-keys'
 import { PLUGIN_APPEARANCE_SINCE } from '../workers/plugin-host-api-appearance'
+import { PLUGIN_SESSIONS_SINCE } from '../workers/plugin-host-api-session-methods'
 import {
   pluginFieldDoc,
   PLUGIN_HOST_ACTIONS_SINCE,
@@ -22,7 +23,9 @@ export const PLUGIN_CAPABILITY_KINDS = [
   'storage:own',
   'secrets:own',
   'settings:own',
-  'appearance:write'
+  'appearance:write',
+  'session:read',
+  'session:write'
 ] as const
 
 export type PluginCapabilityKind = (typeof PLUGIN_CAPABILITY_KINDS)[number]
@@ -39,7 +42,9 @@ export const PLUGIN_CAPABILITY_SINCE: Record<PluginCapabilityKind, string> = {
   'storage:own': PLUGIN_MANIFEST_V2_SINCE,
   'secrets:own': PLUGIN_MANIFEST_V2_SINCE,
   'settings:own': PLUGIN_SCHEMA_SINCE_V1,
-  'appearance:write': PLUGIN_APPEARANCE_SINCE
+  'appearance:write': PLUGIN_APPEARANCE_SINCE,
+  'session:read': PLUGIN_SESSIONS_SINCE,
+  'session:write': PLUGIN_SESSIONS_SINCE
 }
 
 /** Format 1 capability names and what each now grants. `events:subscribe` split by event domain. */
@@ -77,7 +82,10 @@ export const PLUGIN_CAPABILITY_DESCRIPTIONS: Record<PluginCapabilityKind, string
   'storage:own': "Store data in the plugin's own storage folder",
   'secrets:own': "Store and read secrets in the plugin's own encrypted file",
   'settings:own': "Read and change the plugin's own settings",
-  'appearance:write': 'Publish and select desktop application, editor and terminal colors'
+  'appearance:write': 'Publish and select desktop application, editor and terminal colors',
+  'session:read':
+    'Read your agent chats, local and SSH, including their messages and tool output, and get notified when they change',
+  'session:write': 'Send messages to your agent chats, local and SSH'
 }
 
 /** Canonicalize order, duplicates and field order so equivalent grants preserve consent across manifest formatting changes. */

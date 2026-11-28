@@ -14,6 +14,8 @@ List each in `contributes.events` (`{ "on": "<event>" }`), with `main`, the `tru
   `{ workspaceId: string | null; paneKey: string; terminalId?: string; title?: string; state: "working" | "blocked" | "waiting" | "done"; receivedAt: number; mainAgent?: { state: "working" | "blocked" | "waiting" | "done"; outcome?: "success" | "failure" | "cancellation" | "superseded" | "interruption" | "unconfirmed"; stateStartedAt: number } }`
 - `workspace.changed` (capability `workspace:read`; since 1.4.246): The focused workspace changed, or its terminals were opened, closed or renamed; `context` is what `workspace.readContext` now answers. Each new subscriber first gets the current context.
   `{ context: { branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null }`
+- `agent.session.changed` (capability `session:read`; since 1.4.254): An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to.
+  `{ sessionId: string; cursor: { epoch: string; sequence: number } }`
 
 ## Frame events (`orca.on(event, handler)` in HTML panels and custom editors)
 

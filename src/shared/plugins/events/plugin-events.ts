@@ -7,10 +7,12 @@ import {
   PLUGIN_WORKSPACE_LABEL_MAX_LENGTH,
   pluginWorkspaceContextSchema
 } from '../workers/plugin-host-api'
+import { pluginSessionCursorSchema } from '../workers/plugin-host-api-session-methods'
+import { AGENT_SESSION_ID_MAX_LENGTH } from '../../agent-session/agent-session-wire'
 
 /**
- * Payload contracts for the v0 plugin event set (workspace lifecycle + agent
- * status only). Payloads are bounded projections — never raw runtime
+ * Payload contracts for the v0 plugin event set (workspace lifecycle, agent
+ * status, agent chat pokes). Payloads are bounded projections — never raw runtime
  * objects — so nothing sensitive (absolute repo paths beyond the worktree's
  * own, remotes, credentials) can leak through the event stream.
  */
@@ -73,11 +75,19 @@ export const workspaceChangedPayloadSchema = z.object({
   context: pluginWorkspaceContextSchema
 })
 
+/** A poke, never content: read what changed with `sessions.read` after the cursor already held. */
+export const agentSessionChangedPayloadSchema = z.object({
+  sessionId: z.string().min(1).max(AGENT_SESSION_ID_MAX_LENGTH),
+  /** The journal's head after the change. */
+  cursor: pluginSessionCursorSchema
+})
+
 export const PLUGIN_EVENT_PAYLOAD_SCHEMAS = {
   'workspace.created': workspaceCreatedPayloadSchema,
   'workspace.removed': workspaceRemovedPayloadSchema,
   'agent.status.changed': agentStatusChangedPayloadSchema,
-  'workspace.changed': workspaceChangedPayloadSchema
+  'workspace.changed': workspaceChangedPayloadSchema,
+  'agent.session.changed': agentSessionChangedPayloadSchema
 } satisfies Record<PluginEventName, z.ZodType>
 
 /** One line per event for the generated reference and author typings. */
@@ -87,7 +97,9 @@ export const PLUGIN_EVENT_SUMMARIES: Record<PluginEventName, string> = {
   'agent.status.changed':
     'An agent in a terminal pane changed status; `workspaceId` is null when Orca cannot tie the pane to a workspace, and `terminalId` names its terminal when Orca lists it.',
   'workspace.changed':
-    'The focused workspace changed, or its terminals were opened, closed or renamed; `context` is what `workspace.readContext` now answers. Each new subscriber first gets the current context.'
+    'The focused workspace changed, or its terminals were opened, closed or renamed; `context` is what `workspace.readContext` now answers. Each new subscriber first gets the current context.',
+  'agent.session.changed':
+    "An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to."
 }
 
 export type PluginEventPayload<E extends PluginEventName> = z.infer<

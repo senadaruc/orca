@@ -44,6 +44,16 @@ export function pluginCapabilityDescription(kind: string, fallback: string): str
         'auto.components.settings.PluginConsentDialog.capability.agentLaunch',
         'Start agents in your workspaces, including SSH'
       )
+    case 'session:read':
+      return translate(
+        'auto.components.settings.PluginConsentDialog.capability.sessionRead',
+        'Read your agent chats and their tool output, including SSH'
+      )
+    case 'session:write':
+      return translate(
+        'auto.components.settings.PluginConsentDialog.capability.sessionWrite',
+        'Send messages to your agent chats, including SSH'
+      )
     case 'notifications:show':
       return translate(
         'auto.components.settings.PluginConsentDialog.capability.notificationsShow',

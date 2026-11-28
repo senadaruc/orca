@@ -7,7 +7,9 @@ const WORKER_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<PluginCapabilityKi
   'terminal:read',
   'workspace:write',
   'agent:launch',
-  'appearance:write'
+  'appearance:write',
+  'session:read',
+  'session:write'
 ])
 
 /** Whether a plugin of this profile can ever exercise the capability, so consent may name it. */

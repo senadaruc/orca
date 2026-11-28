@@ -34,6 +34,11 @@ function eventTitle(event: PluginEventName): string {
         'auto.components.settings.PluginContributionActionEvents.workspaceChanged',
         'When you switch workspace or its terminals change'
       )
+    case 'agent.session.changed':
+      return translate(
+        'auto.components.settings.PluginContributionActionEvents.agentSessionChanged',
+        'When an agent chat changes'
+      )
   }
 }
 

@@ -29,6 +29,8 @@ import {
   normalizePluginIdList
 } from '../../shared/plugins/approval/plugin-consent-state'
 import { projectPluginAgentStatusChangedPayload } from '../plugins/plugin-agent-status-event'
+import { createPluginAgentSessionChangeForwarder } from '../plugins/plugin-agent-session-event'
+import { onStructuredAgentSessionJournalPublished } from '../native-chat/agent-session-wire/observations/structured-agent-session-journal-publication-feed'
 import { setMainPluginLanguagePacks, setMainUiLanguage } from '../i18n/main-i18n'
 import { isUsablePluginLanguagePack } from '../../shared/plugins/languages/plugin-language-pack-coverage'
 import { rebuildAppMenu } from '../menu/register-app-menu'
@@ -298,6 +300,10 @@ export async function initializeMainProcessPlugins(runtime: OrcaRuntimeService):
       forwardAgentStatus(payload, enriched.terminalHandle)
     }
   })
+  const forwardSessionChange = createPluginAgentSessionChangeForwarder(pluginService)
+  onStructuredAgentSessionJournalPublished((sessionId, cursor) =>
+    forwardSessionChange.publish(sessionId, cursor)
+  )
   watchPluginWorkspaceContext({
     delegate: pluginDelegate,
     events: pluginService,

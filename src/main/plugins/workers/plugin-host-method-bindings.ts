@@ -28,6 +28,10 @@ import {
   type PluginRuntimeRpc
 } from './plugin-host-workspace-method-bindings'
 import type { PluginAppearanceService } from '../appearance/plugin-appearance-service'
+import {
+  PLUGIN_SESSION_METHOD_HANDLERS,
+  type PluginAgentSessionCatalog
+} from './plugin-host-session-method-bindings'
 import { PluginHostCallError } from './plugin-host-call-scope'
 
 export type { PluginHostCallScope } from './plugin-host-call-scope'
@@ -93,6 +97,8 @@ export type PluginHostServices = {
   statusBar?: PluginStatusBarServices | null
   /** The runtime methods the `orca` CLI calls, for workspace actions; absent without a runtime. */
   runtimeRpc?: PluginRuntimeRpc | null
+  /** The agent chats this host's journal keeps; absent without a runtime. */
+  agentSessions?: PluginAgentSessionCatalog | null
   /** Orca's window, for actions only it can take; absent in headless serve. */
   renderer?: PluginHostRendererActions | null
   settings: {
@@ -226,7 +232,8 @@ const HANDLERS: Record<PluginHostMethodName, BoundPluginHostMethod> = {
   }),
   ...PLUGIN_PANEL_BRIDGE_HANDLERS,
   ...PLUGIN_STATUS_BAR_HANDLERS,
-  ...PLUGIN_WORKSPACE_ACTION_HANDLERS
+  ...PLUGIN_WORKSPACE_ACTION_HANDLERS,
+  ...PLUGIN_SESSION_METHOD_HANDLERS
 }
 
 function requireDesktop(services: PluginHostServices): PluginDesktopFrameServices {
