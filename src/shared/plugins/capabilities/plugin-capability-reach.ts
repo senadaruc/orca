@@ -1,5 +1,12 @@
-import type { PluginCapabilityKind } from './plugin-capabilities'
-import type { PluginExecutionProfile } from '../contributions/plugin-execution-profile'
+import {
+  capabilityKinds,
+  type PluginCapability,
+  type PluginCapabilityKind
+} from './plugin-capabilities'
+import {
+  pluginExecutionProfile,
+  type PluginExecutionProfile
+} from '../contributions/plugin-execution-profile'
 
 /** Capabilities only a full-access worker can use: panels get no host method for them. */
 const WORKER_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<PluginCapabilityKind>([
@@ -26,4 +33,16 @@ export function reachablePluginCapabilities<T extends { kind: string }>(
   execution: PluginExecutionProfile
 ): T[] {
   return capabilities.filter((capability) => pluginCapabilityReachable(capability.kind, execution))
+}
+
+/** The grants a plugin's calls and events are checked against: consent never names an
+ *  unreachable one, so it never takes effect, whatever the manifest format. */
+export function effectivePluginCapabilityKinds(
+  manifest: Parameters<typeof pluginExecutionProfile>[0] & {
+    capabilities: readonly PluginCapability[]
+  }
+): PluginCapabilityKind[] {
+  return capabilityKinds(
+    reachablePluginCapabilities(manifest.capabilities, pluginExecutionProfile(manifest))
+  )
 }

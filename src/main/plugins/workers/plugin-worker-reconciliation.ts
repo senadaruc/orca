@@ -1,4 +1,4 @@
-import { capabilityKinds } from '../../../shared/plugins/capabilities/plugin-capabilities'
+import { effectivePluginCapabilityKinds } from '../../../shared/plugins/capabilities/plugin-capability-reach'
 import type { DiscoveredPlugin, ValidDiscoveredPlugin } from '../plugin-discovery'
 import { isInvalidDiscoveredPlugin } from '../plugin-discovery'
 import type { PluginWorkerSpawnSpec } from './plugin-worker-manager'
@@ -12,7 +12,7 @@ export function isApprovedWorkerSpec(
     plugin?.manifest.main &&
     pluginWorkerSpawnSpecsEqual(
       spec,
-      buildPluginWorkerSpawnSpec(plugin, capabilityKinds(plugin.manifest.capabilities))
+      buildPluginWorkerSpawnSpec(plugin, effectivePluginCapabilityKinds(plugin.manifest))
     )
   )
 }
@@ -28,7 +28,7 @@ export function collectApprovedWorkerSpecs(
     }
     specs.set(
       plugin.pluginKey,
-      buildPluginWorkerSpawnSpec(plugin, capabilityKinds(plugin.manifest.capabilities))
+      buildPluginWorkerSpawnSpec(plugin, effectivePluginCapabilityKinds(plugin.manifest))
     )
   }
   return specs

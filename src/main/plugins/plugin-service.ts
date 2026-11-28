@@ -1,8 +1,6 @@
 import type { PluginEventName } from '../../shared/plugins/manifest/plugin-manifest'
-import {
-  capabilityKinds,
-  type PluginCapabilityKind
-} from '../../shared/plugins/capabilities/plugin-capabilities'
+import type { PluginCapabilityKind } from '../../shared/plugins/capabilities/plugin-capabilities'
+import { effectivePluginCapabilityKinds } from '../../shared/plugins/capabilities/plugin-capability-reach'
 import type {
   PluginActivationState,
   PluginConsentLists
@@ -269,7 +267,7 @@ export class PluginService {
   /** Null uniformly denies unapproved or departing plugins without exposing why. */
   getGrantedCapabilities(pluginKey: string): PluginCapabilityKind[] | null {
     const plugin = this.findApprovedPlugin(pluginKey)
-    return plugin ? capabilityKinds(plugin.manifest.capabilities) : null
+    return plugin ? effectivePluginCapabilityKinds(plugin.manifest) : null
   }
 
   executeHostCall(...args: Parameters<PluginServiceHostCall>): ReturnType<PluginServiceHostCall> {

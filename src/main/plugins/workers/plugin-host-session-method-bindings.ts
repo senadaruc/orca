@@ -18,6 +18,7 @@ import { oversizedHistoryItem } from '../../native-chat/agent-session-wire/publi
 import { bind, type BoundPluginHostMethod } from './plugin-host-method-bind'
 import type { PluginHostServices } from './plugin-host-method-bindings'
 import { PluginHostCallError } from './plugin-host-call-scope'
+import { pluginGitRemoteUrl } from './plugin-git-remote-url'
 import type { PluginRuntimeRpc } from './plugin-host-workspace-method-bindings'
 
 /** One chat record as the host's journal keeps it; never its account home or launch env. */
@@ -108,25 +109,6 @@ function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8')
 }
 
-/** A remote as git prints it, minus any user or token an https URL carries. */
-function remoteUrlWithoutCredentials(url: string): string {
-  try {
-    const parsed = new URL(url)
-    const web = /^https?:$/.test(parsed.protocol)
-    if (!parsed.password && !(web && parsed.username)) {
-      return url
-    }
-    parsed.password = ''
-    if (web) {
-      parsed.username = ''
-    }
-    return parsed.toString()
-  } catch {
-    // scp-like `git@host:owner/repo.git` names an ssh user, not a credential.
-    return url
-  }
-}
-
 function branchName(branch: string | undefined): string | undefined {
   return branch?.replace(/^refs\/heads\//, '') || undefined
 }
@@ -157,9 +139,9 @@ async function workspaceFacts(services: PluginHostServices): Promise<{
   const remotes = new Map<string, string>()
   for (const repo of repoRows) {
     const host = repo.executionHostId ?? (repo.connectionId ? `ssh:${repo.connectionId}` : null)
-    const remote = repo.gitRemoteIdentity?.remoteUrl
+    const remote = repo.gitRemoteIdentity && pluginGitRemoteUrl(repo.gitRemoteIdentity.remoteUrl)
     if (remote) {
-      remotes.set(`${hostOf(host)}\0${repo.id}`, remoteUrlWithoutCredentials(remote))
+      remotes.set(`${hostOf(host)}\0${repo.id}`, remote)
     }
   }
   return {

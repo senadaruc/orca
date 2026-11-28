@@ -1,4 +1,4 @@
-import { capabilityKinds } from '../../shared/plugins/capabilities/plugin-capabilities'
+import { effectivePluginCapabilityKinds } from '../../shared/plugins/capabilities/plugin-capability-reach'
 import type { ValidDiscoveredPlugin } from './plugin-discovery'
 import type { PluginAuditLog } from './plugin-audit-log'
 import type { PluginHostCallPolicy } from './workers/plugin-host-call-adapter'
@@ -80,7 +80,7 @@ export function resolvePluginServiceHostCallPolicy(input: {
 }): PluginHostCallPolicy {
   const plugin = input.findApprovedPlugin(input.pluginKey)
   return {
-    grantedCapabilities: plugin ? capabilityKinds(plugin.manifest.capabilities) : null,
+    grantedCapabilities: plugin ? effectivePluginCapabilityKinds(plugin.manifest) : null,
     services: input.runtimeDelegate
       ? bindPluginHostServices({
           delegate: input.runtimeDelegate,
