@@ -4,6 +4,7 @@ import type { GrazrRingSegment, GrazrRotationCentre } from '../../../../shared/g
 import { MODEL_RING_WIDTH, ringSegments } from './grazr-ring-geometry'
 import {
   ACCOUNT_NEXT_CLASS,
+  accountHueTextClass,
   CENTRE_TONE_CLASS,
   MODEL_RING_TRACK_CLASS,
   RING_FILL_CLASS,
@@ -78,7 +79,8 @@ export function GrazrClockRing({
                 textAnchor="middle"
                 dominantBaseline="central"
                 fontSize={11}
-                className="fill-current text-muted-foreground"
+                fontWeight={600}
+                className={cn('fill-current', accountHueTextClass(path.index))}
               >
                 {path.index}
               </text>

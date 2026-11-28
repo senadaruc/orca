@@ -149,6 +149,11 @@
   --color-workspace-status-done: var(--workspace-status-done);
   --color-workspace-status-review: var(--workspace-status-review);
   --color-workspace-status-progress: var(--workspace-status-progress);
+  --color-grazr-account-1: var(--grazr-account-1);
+  --color-grazr-account-2: var(--grazr-account-2);
+  --color-grazr-account-3: var(--grazr-account-3);
+  --color-grazr-account-4: var(--grazr-account-4);
+  --color-grazr-account-5: var(--grazr-account-5);
   --color-tab-active: var(--tab-active);
   --color-tab-inactive: var(--tab-inactive);
   /* Public tokens a theme may omit; resolved per element so unthemed tabs paint exactly as before. */
@@ -260,6 +265,12 @@
   --workspace-status-done: #c7a594;
   --workspace-status-review: #16a34a;
   --workspace-status-progress: #d4a300;
+  /* Claude Accounts: one hue per rotation slot, dark enough for text on the light surface. */
+  --grazr-account-1: var(--color-violet-700);
+  --grazr-account-2: var(--color-teal-700);
+  --grazr-account-3: var(--color-pink-700);
+  --grazr-account-4: var(--color-indigo-700);
+  --grazr-account-5: #8a5a1c;
   --chart-1: var(--color-blue-300);
   --chart-2: var(--color-blue-500);
   --chart-3: var(--color-blue-600);
@@ -375,6 +386,11 @@
   --workspace-status-done: #c7a594;
   --workspace-status-review: #16a34a;
   --workspace-status-progress: #d4a300;
+  --grazr-account-1: var(--color-violet-500);
+  --grazr-account-2: var(--color-teal-500);
+  --grazr-account-3: var(--color-pink-500);
+  --grazr-account-4: var(--color-indigo-400);
+  --grazr-account-5: #c9964a;
   --chart-1: var(--color-blue-300);
   --chart-2: var(--color-blue-500);
   --chart-3: var(--color-blue-600);

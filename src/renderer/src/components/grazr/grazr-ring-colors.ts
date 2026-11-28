@@ -51,6 +51,20 @@ export const ROW_DOT_CLASS: Record<GrazrRowStatus, string> = {
   ok: 'bg-status-success/40'
 }
 
+// Why: one hue per rotation slot, as the plugin's panel, so a swap keeps an account's colour.
+const ACCOUNT_HUE_COUNT = 5
+const ACCOUNT_HUE_TEXT_CLASS = [
+  'text-grazr-account-1',
+  'text-grazr-account-2',
+  'text-grazr-account-3',
+  'text-grazr-account-4',
+  'text-grazr-account-5'
+] as const
+
+const hueSlot = (index: number): number => (index - 1) % ACCOUNT_HUE_COUNT
+
+export const accountHueTextClass = (index: number): string => ACCOUNT_HUE_TEXT_CLASS[hueSlot(index)]
+
 // The inner model rings: a muted track under a fill in the segment's own colour.
 export const MODEL_RING_TRACK_CLASS = 'text-muted-foreground/20'
 
