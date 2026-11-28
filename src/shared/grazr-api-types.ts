@@ -149,8 +149,9 @@ export type GrazrPoolAddRequest = {
   key: string
 }
 
+/** attested: what the engine recorded, not what was asked, so an add left unconfirmed is said. */
 export type GrazrPoolAddResult =
-  | { ok: true; label: string; state: GrazrPoolState }
+  | { ok: true; label: string; state: GrazrPoolState; attested: boolean }
   | GrazrPoolTransferFailure
 
 /** API mode on one host: interactive sessions on the pool's keys. on and off are `api-mode`;

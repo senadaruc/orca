@@ -30,6 +30,8 @@ import {
 
 export type GrazrCreditAddFailure = { message: string; notes: string[] }
 
+const ATTEST_ID = 'grazr-credit-add-attest'
+
 // The form alone, from its draft and callbacks, so a fixture can render each state.
 export function GrazrCreditAddForm({
   hosts,
@@ -88,6 +90,19 @@ export function GrazrCreditAddForm({
         </DialogHeader>
         <form
           className="space-y-3"
+          // Why: the key, focused first, sits above the attestation, so Enter there asks it before adding.
+          // A portalled picker's input bubbles here too but is not inside the form.
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !draft.attested &&
+              event.target instanceof HTMLInputElement &&
+              event.currentTarget.contains(event.target)
+            ) {
+              event.preventDefault()
+              document.getElementById(ATTEST_ID)?.focus()
+            }
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             if (problems.ready && !pending) {
@@ -195,7 +210,7 @@ export function GrazrCreditAddForm({
           />
           <div className="flex items-start gap-2">
             <Checkbox
-              id="grazr-credit-add-attest"
+              id={ATTEST_ID}
               className="mt-0.5"
               checked={draft.attested}
               disabled={pending}
@@ -204,7 +219,7 @@ export function GrazrCreditAddForm({
               }
             />
             <div className="space-y-0.5">
-              <label htmlFor="grazr-credit-add-attest" className="block text-sm">
+              <label htmlFor={ATTEST_ID} className="block text-sm">
                 {translate(
                   'grazr.dialog.credits.add.attest',
                   'This organization has no purchased credits and auto-reload is off'

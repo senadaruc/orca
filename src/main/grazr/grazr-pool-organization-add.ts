@@ -31,7 +31,8 @@ const AddReplySchema = z.union([
     organization: z
       .object({
         label: z.string(),
-        state: z.enum([...GRAZR_POOL_STATES, 'unknown']).catch('unknown')
+        state: z.enum([...GRAZR_POOL_STATES, 'unknown']).catch('unknown'),
+        auto_reload_attested_at: z.string().nullable().catch(null)
       })
       .nullable()
       .catch(null)
@@ -50,7 +51,12 @@ function replyOf(run: GrazrHostRun, result: GrazrRunResult, label: string): Graz
       return grazrPoolFailure(grazrPoolRefusalReason(reply.data.error), reply.data.error)
     }
     const added = reply.data.organization
-    return { ok: true, label: added?.label ?? label, state: added?.state ?? 'unknown' }
+    return {
+      ok: true,
+      label: added?.label ?? label,
+      state: added?.state ?? 'unknown',
+      attested: (added?.auto_reload_attested_at ?? null) !== null
+    }
   }
   if (isUsageReply(result)) {
     return grazrPoolFailure(

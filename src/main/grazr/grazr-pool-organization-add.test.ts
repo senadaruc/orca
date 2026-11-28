@@ -13,11 +13,19 @@ import { createGrazrService } from './grazr-service'
 
 const MARKER = 'sk-ant-api03-MARKERkeyNEVERtoLEAVEmain'
 const STATUS = JSON.stringify({ version: '0.4.7+fork.22', pool: null })
-const ADDED = JSON.stringify({
-  ok: true,
-  organization: { id: '0123456789abcdef', label: 'home', state: 'ready', grant_usd: 200 },
-  warning: null
-})
+const addedReply = (attestedAt: string | null): string =>
+  JSON.stringify({
+    ok: true,
+    organization: {
+      id: '0123456789abcdef',
+      label: 'home',
+      state: 'ready',
+      grant_usd: 200,
+      auto_reload_attested_at: attestedAt
+    },
+    warning: attestedAt === null ? 'Warning: unless the Console shows no purchased credits' : null
+  })
+const ADDED = addedReply('2026-11-28T10:01:24.982496Z')
 
 type RemoteEngine = (stdin: string, command: string) => string
 
@@ -124,7 +132,7 @@ describe('addGrazrPoolOrganization', () => {
 
     const result = await addGrazrPoolOrganization({ grazr: service }, request({ kind: 'local' }))
 
-    expect(result).toEqual({ ok: true, label: 'home', state: 'ready' })
+    expect(result).toEqual({ ok: true, label: 'home', state: 'ready', attested: true })
     expect(stdinSeen).toEqual([MARKER])
     expect(localArgs.find((args) => args.includes('add'))).toEqual([
       '/Users/a/.local/share/orca-grazr/engine/grazr.py',
@@ -145,6 +153,14 @@ describe('addGrazrPoolOrganization', () => {
     expect(argvAndEnv.join('\n')).not.toContain(MARKER)
     expect(inputs[0]?.every((byte) => byte === 0)).toBe(true)
     expect(logged()).not.toContain(MARKER)
+  })
+
+  it('reports the attestation the engine recorded, not the one asked for', async () => {
+    const { service } = harness({ box: () => addedReply(null) })
+
+    const result = await addGrazrPoolOrganization({ grazr: service }, request(ssh('box')))
+
+    expect(result).toEqual({ ok: true, label: 'home', state: 'ready', attested: false })
   })
 
   it('keeps the key out of every refusal, also one that echoes it', async () => {

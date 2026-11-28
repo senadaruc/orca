@@ -21,6 +21,14 @@ export function grazrApiModeSkippedNote(labels: readonly string[]): string {
   )
 }
 
+export function grazrAddedUnattested(label: string): string {
+  return translate(
+    'grazr.dialog.credits.add.addedUnattested',
+    'Added {{label}}, not confirmed free of paid credits, so API mode leaves it out. Once the Console shows no purchased credits and auto-reload off, use Confirm no paid credits… on its row.',
+    { label }
+  )
+}
+
 export const grazrApiModeAttestAction = (): string =>
   translate('grazr.dialog.credits.apiMode.attestAction', 'Confirm no paid credits…')
 

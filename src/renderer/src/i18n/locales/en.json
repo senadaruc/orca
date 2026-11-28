@@ -238,7 +238,8 @@
           "renewsDayHint": "The day shown as Next credit on the plan's billing page.",
           "attest": "This organization has no purchased credits and auto-reload is off",
           "attestHint": "Otherwise runs continue on paid credits once the monthly credits are used.",
-          "submit": "Add organization"
+          "submit": "Add organization",
+          "addedUnattested": "Added {{label}}, not confirmed free of paid credits, so API mode leaves it out. Once the Console shows no purchased credits and auto-reload off, use Confirm no paid credits… on its row."
         },
         "apiMode": {
           "whenUsedUpStop": "When all organizations are used up, sessions stop until one renews.",

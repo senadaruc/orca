@@ -752,6 +752,7 @@
     "gpuFallback.restartPrompt.title",
     "grazr.dialog.credits.add.account",
     "grazr.dialog.credits.add.accountHint",
+    "grazr.dialog.credits.add.addedUnattested",
     "grazr.dialog.credits.add.adminKey",
     "grazr.dialog.credits.add.alreadyLinked",
     "grazr.dialog.credits.add.attest",

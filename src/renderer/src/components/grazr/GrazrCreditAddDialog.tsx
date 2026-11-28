@@ -17,6 +17,7 @@ import {
   GRAZR_CONSOLE_KEYS_URL,
   type GrazrCreditAddChange
 } from './grazr-credit-add-draft'
+import { grazrAddedUnattested } from './grazr-api-mode-copy'
 import { GrazrCreditAddForm, type GrazrCreditAddFailure } from './GrazrCreditAddForm'
 
 type PoolHost = { hostKey: string; hostLabel: string; host: GrazrHostRef }
@@ -149,9 +150,13 @@ export function GrazrCreditAddDialog({
       return
     }
     if (result.ok) {
-      toast.success(
-        translate('grazr.dialog.credits.add.added', 'Added {{label}}', { label: result.label })
-      )
+      if (result.attested) {
+        toast.success(
+          translate('grazr.dialog.credits.add.added', 'Added {{label}}', { label: result.label })
+        )
+      } else {
+        toast.warning(grazrAddedUnattested(result.label))
+      }
       onClose()
       return
     }
