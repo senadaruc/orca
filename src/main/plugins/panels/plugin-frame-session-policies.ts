@@ -1,6 +1,7 @@
 import type { Session } from 'electron'
 import { isAllowedPluginFrameRequestUrl } from './plugin-frame-request-policy'
 import { notePluginFrameBlockedRequest } from './plugin-frame-guest-diagnostics'
+import { refuseDisplayMediaRequest } from '../../window/display-media-refusal'
 
 /**
  * Session-wide fences for one plugin partition: no network but the plugin's own origin, no
@@ -18,6 +19,8 @@ export function applyPluginFrameSessionPolicies(sess: Session, frameKey: string)
   sess.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   sess.setPermissionCheckHandler(() => false)
   sess.setDevicePermissionHandler(() => false)
+  // Explicit, so a later default never lets a plugin capture the screen.
+  sess.setDisplayMediaRequestHandler((_request, callback) => refuseDisplayMediaRequest(callback))
   // Why cancel explicitly: an unanswered chooser request leaves the page's promise hanging.
   sess.on('select-hid-device', (event, _details, callback) => {
     event.preventDefault()

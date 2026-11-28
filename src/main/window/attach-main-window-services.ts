@@ -50,6 +50,10 @@ import { getAgentSessionAttachmentStore } from '../native-chat/agent-session-att
 import { registerDroppedPathPreparation } from './dropped-path-preparation-ipc'
 import { isPluginFramePermissionRequest } from './host-frame-permission-policy'
 import { installPluginDesktopFrameServices } from '../plugins/panels/plugin-frame-desktop-services'
+import {
+  installScreenShareCaptureGrant,
+  isDisplayCapturePermissionRequest
+} from './screen-share-capture-grant'
 
 export { ensureAutoUpdaterConfigured, registerUpdaterHandlers } from './main-window-updater'
 
@@ -145,12 +149,17 @@ export function attachMainWindowServices(
   registerRuntimeWindowLifecycle(mainWindow, runtime)
 
   installPluginDesktopFrameServices(mainWindow, store)
+  const screenShareGrant = installScreenShareCaptureGrant(mainWindow)
   const allowedPermissions = new Set(['media', 'fullscreen', 'pointerLock'])
   mainWindow.webContents.session.setPermissionRequestHandler(
-    (_webContents, permission, callback, details) => {
+    (webContents, permission, callback, details) => {
       // Plugin srcdoc frames share this session but never the app's trust.
       if (isPluginFramePermissionRequest(details)) {
         callback(false)
+        return
+      }
+      if (permission === 'media' && isDisplayCapturePermissionRequest(details)) {
+        callback(screenShareGrant.allowsMediaPermission(webContents, details))
         return
       }
       if (permission === 'media') {

@@ -19,6 +19,7 @@ export type MainWindowStub = {
     session: {
       setPermissionRequestHandler: MockFn
       setPermissionCheckHandler: MockFn
+      setDisplayMediaRequestHandler: MockFn
     }
   }
 }
@@ -53,7 +54,8 @@ export function createMainWindowServiceStub(
       reload: vi.fn(),
       session: {
         setPermissionRequestHandler: permissionHandlers.setPermissionRequestHandler,
-        setPermissionCheckHandler: permissionHandlers.setPermissionCheckHandler
+        setPermissionCheckHandler: permissionHandlers.setPermissionCheckHandler,
+        setDisplayMediaRequestHandler: vi.fn()
       },
       ...extraWebContents
     }

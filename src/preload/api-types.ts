@@ -60,6 +60,7 @@ import type { WslDriveProjectApi } from './api/wsl-drive-project-bridge'
 import type { WslDriveUncConversionApi } from './api/wsl-drive-unc-conversion-bridge'
 import type { KeybindingsApi, SettingsApi } from './api/settings-api'
 import type { ShellApi } from './api/shell-api'
+import type { ScreenShareApi } from './api/screen-share-api'
 import type { SpeechApi } from './api/speech-api'
 import type { SshApi } from './api/ssh-api'
 import type { PlainSshTerminalApi } from './api/plain-ssh-terminal-bridge'
@@ -177,6 +178,8 @@ export type PreloadApi = {
   agentStatus: AgentStatusApi
   mobile: MobileApi
   speech: SpeechApi
+  /** Desktop only: lets the trusted UI capture its own window. */
+  screenShare?: ScreenShareApi
 }
 
 export type {
