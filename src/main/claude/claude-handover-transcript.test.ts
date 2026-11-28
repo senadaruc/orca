@@ -26,13 +26,41 @@ describe('sanitizeClaudeHandoverTranscript', () => {
   })
 })
 
+describe('sanitizeClaudeHandoverTranscript set-up', () => {
+  it('keeps only the conversation, strips the permission mode and relinks past dropped lines', () => {
+    const raw = [
+      '{"type":"permission-mode","permissionMode":"bypassPermissions","sessionId":"s"}',
+      '{"type":"mode","mode":"auto","sessionId":"s"}',
+      '{"type":"bridge-session","ownerAccountUuid":"acc-1","sessionId":"s"}',
+      '{"type":"future-line-kind","sessionId":"s"}',
+      '{"type":"user","uuid":"u1","parentUuid":null,"permissionMode":"bypassPermissions","message":"hi"}',
+      '{"type":"attachment","uuid":"a1","parentUuid":"u1","attachment":{"type":"auto_mode","bypass":true}}',
+      '{"type":"attachment","uuid":"a2","parentUuid":"a1","attachment":{"type":"command_permissions","allowedTools":["Bash"]}}',
+      '{"type":"assistant","uuid":"r1","parentUuid":"a2","message":"hello"}',
+      '{"type":"system","uuid":"x1","parentUuid":"r1","subtype":"future_subtype"}',
+      '{"type":"system","uuid":"c1","parentUuid":"x1","logicalParentUuid":"x1","subtype":"compact_boundary"}',
+      '{"type":"ai-title","aiTitle":"Greeting","sessionId":"s"}'
+    ].join('\n')
+    expect(sanitizeClaudeHandoverTranscript(raw).text).toBe(
+      '{"type":"user","uuid":"u1","parentUuid":null,"message":"hi"}\n' +
+        '{"type":"assistant","uuid":"r1","parentUuid":"u1","message":"hello"}\n' +
+        '{"type":"system","uuid":"c1","parentUuid":"r1","logicalParentUuid":"r1","subtype":"compact_boundary"}\n' +
+        '{"type":"ai-title","aiTitle":"Greeting","sessionId":"s"}\n'
+    )
+  })
+})
+
 describe('rewriteClaudeHandoverTranscript', () => {
   it('moves the session id, working folder and memory folder, and drops account lines again', () => {
     const raw = [
       '{"type":"session-owner","accountUuid":"acc-1"}',
       '{"type":"user","sessionId":"s-old","cwd":"/Users/ann/orca","message":"see /Users/ann/orca/a.ts, not /Users/ann/orca-old/b.ts or /Users/ann/orcadyne"}',
       '{"type":"cost-state","totalCostUsd":1}',
-      '{"type":"attachment","sessionId":"s-old","path":"/Users/ann/.claude/projects/-Users-ann-orca/memory/MEMORY.md"}'
+      '{"type":"permission-mode","permissionMode":"acceptEdits","sessionId":"s-old"}',
+      '{"type":"last-prompt","lastPrompt":"go","sessionId":"s-old"}',
+      '{"type":"future-line-kind","sessionId":"s-old"}',
+      '{"type":"assistant","sessionId":"s-old","permissionMode":"bypassPermissions","message":"ok"}',
+      '{"type":"attachment","sessionId":"s-old","attachment":{"type":"file","path":"/Users/ann/.claude/projects/-Users-ann-orca/memory/MEMORY.md"}}'
     ].join('\n')
     expect(
       rewriteClaudeHandoverTranscript(raw, {
@@ -43,7 +71,8 @@ describe('rewriteClaudeHandoverTranscript', () => {
       })
     ).toBe(
       '{"type":"user","sessionId":"s-new","cwd":"/home/bob/work/orca","message":"see /home/bob/work/orca/a.ts, not /Users/ann/orca-old/b.ts or /Users/ann/orcadyne"}\n' +
-        '{"type":"attachment","sessionId":"s-new","path":"/Users/ann/.claude/projects/-home-bob-work-orca/memory/MEMORY.md"}\n'
+        '{"type":"assistant","sessionId":"s-new","message":"ok"}\n' +
+        '{"type":"attachment","sessionId":"s-new","attachment":{"type":"file","path":"/Users/ann/.claude/projects/-home-bob-work-orca/memory/MEMORY.md"}}\n'
     )
   })
 

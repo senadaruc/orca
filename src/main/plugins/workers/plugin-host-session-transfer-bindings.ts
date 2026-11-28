@@ -5,7 +5,7 @@ import {
   PLUGIN_SESSION_BRIEF_MAX_CHARS,
   PLUGIN_SESSION_TRANSCRIPT_MAX_BYTES
 } from '../../../shared/plugins/workers/plugin-host-api-session-methods'
-import { structuredAgentSessionMessageSendMutation } from '../../../shared/agent-session/requests/structured-agent-session-send-mutation'
+import { sessionRefusal, sessionRefusalAnswer } from './plugin-host-session-send-bindings'
 import {
   createStructuredAgentSessionOperationId,
   structuredAgentSessionCreateFingerprint
@@ -13,6 +13,7 @@ import {
 import { createStructuredAgentSessionId } from '../../../shared/agent-session/structured-agent-session-create'
 import { LOCAL_EXECUTION_HOST_ID, normalizeExecutionHostId } from '../../../shared/execution-host'
 import { isWslUncPath } from '../../../shared/wsl-paths'
+import { AGENT_CHAT_PERMISSION_MODE_OPTION_ID } from '../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import {
   exportClaudeHandoverTranscript,
   importClaudeHandoverTranscript,
@@ -44,46 +45,28 @@ import {
 
 const api = PLUGIN_HOST_API
 
-const refusalAnswer = z.object({ code: z.string(), message: z.string().optional() })
-const fenceAnswer = z.object({
-  page: z.object({ fence: z.number().optional() }).optional(),
-  fence: z.number().optional()
-})
 const createAnswer = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), value: z.object({ sessionId: z.string() }) }),
-  z.object({ ok: z.literal(false), refusal: refusalAnswer })
+  z.object({ ok: z.literal(false), refusal: sessionRefusalAnswer })
 ])
-const sendAnswer = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), value: z.object({ queued: z.unknown().optional() }) }),
-  z.object({ ok: z.literal(false), refusal: refusalAnswer })
-])
-
-/** A refusal the agent-session host answered, with its code in the message. */
-function sessionRefusal(refusal: z.infer<typeof refusalAnswer>): PluginHostCallError {
-  return new PluginHostCallError(
-    refusal.code === 'agent_session_conflict' ? 'conflict' : 'action_failed',
-    `${refusal.code}${refusal.message ? `: ${refusal.message}` : ''}`
-  )
-}
-
-/** The chat's runtime fence as a client reads it: the newest history page carries it. */
-async function sessionFence(
+const createSupportAnswer = z.object({
+  seedOptions: z.record(z.string(), z.string()).optional()
+})
+/**
+ * The permission mode a resumed handover starts in: the receiver's own default for new chats,
+ * and Ask when that default leaves the mode to Claude, which could take it from the session.
+ */
+async function receiverPermissionMode(
   services: PluginHostServices,
-  sessionId: string,
-  signal: AbortSignal | undefined
-): Promise<number> {
-  const answer = fenceAnswer.parse(
-    await sessionRpc(services)(
-      'agentSession.history',
-      { sessionId, direction: 'tail', limit: 1 },
-      signal ? { signal } : {}
+  worktree: string
+): Promise<string> {
+  const support = createSupportAnswer.safeParse(
+    await sessionRpc(services)('agentSession.createSupport', { worktree, agent: 'claude' }).catch(
+      () => null
     )
   )
-  const fence = answer.page?.fence ?? answer.fence
-  if (fence === undefined) {
-    throw new PluginHostCallError('unavailable', 'this chat cannot take messages right now')
-  }
-  return fence
+  const seeded = support.data?.seedOptions?.[AGENT_CHAT_PERMISSION_MODE_OPTION_ID]
+  return seeded && seeded !== 'own' ? seeded : 'ask'
 }
 
 function catalog(services: PluginHostServices): PluginAgentSessionCatalog {
@@ -168,25 +151,6 @@ function transferFailure(error: unknown): never {
 }
 
 export const PLUGIN_SESSION_TRANSFER_HANDLERS = {
-  'sessions.send': bind(api['sessions.send'], async ({ sessionId, text }, ctx) => {
-    const fence = await sessionFence(ctx.services, sessionId, ctx.scope.signal)
-    const send = structuredAgentSessionMessageSendMutation({
-      sessionId,
-      clientOperationId: createStructuredAgentSessionOperationId(randomUUID),
-      expectedRuntimeFence: fence,
-      body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text }] },
-      // A plugin's message waits behind a running turn as a person's would.
-      delivery: 'queue-if-active'
-    })
-    const answer = sendAnswer.parse(await runtimeEffect(ctx, 'agentSession.send', send))
-    if (!answer.ok) {
-      throw sessionRefusal(answer.refusal)
-    }
-    return {
-      accepted: true as const,
-      delivery: answer.value.queued === undefined ? ('sent' as const) : ('queued' as const)
-    }
-  }),
   'sessions.exportBundle': bind(api['sessions.exportBundle'], async (params, ctx) => {
     const sessions = catalog(ctx.services)
     const source = await sessions.transferSource(params.sessionId)
@@ -251,6 +215,14 @@ export const PLUGIN_SESSION_TRANSFER_HANDLERS = {
     const sessionId = createStructuredAgentSessionId(agent, randomUUID)
     const worktree = workspaceSelector(params.workspaceId)
     const resumeFrom = imported ? { providerSessionId: imported.providerSessionId } : undefined
+    const options = imported
+      ? {
+          [AGENT_CHAT_PERMISSION_MODE_OPTION_ID]: await receiverPermissionMode(
+            ctx.services,
+            worktree
+          )
+        }
+      : undefined
     // A throw past this point may follow a created chat, so only a refusal removes the import.
     const created = createAnswer.parse(
       await runtimeEffect(ctx, 'agentSession.create', {
@@ -262,12 +234,14 @@ export const PLUGIN_SESSION_TRANSFER_HANDLERS = {
             sessionId,
             worktree,
             agent,
-            ...(resumeFrom ? { resumeFrom } : {})
+            ...(resumeFrom ? { resumeFrom } : {}),
+            ...(options ? { options } : {})
           })
         },
         worktree,
         agent,
-        ...(resumeFrom ? { resumeFrom } : {})
+        ...(resumeFrom ? { resumeFrom } : {}),
+        ...(options ? { options } : {})
       })
     )
     if (!created.ok) {

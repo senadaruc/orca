@@ -29,6 +29,7 @@ import {
 } from './plugin-host-workspace-method-bindings'
 import type { PluginAppearanceService } from '../appearance/plugin-appearance-service'
 import { PLUGIN_SESSION_TRANSFER_HANDLERS } from './plugin-host-session-transfer-bindings'
+import { PLUGIN_SESSION_SEND_HANDLERS } from './plugin-host-session-send-bindings'
 import {
   PLUGIN_SESSION_METHOD_HANDLERS,
   type PluginAgentSessionCatalog
@@ -237,6 +238,7 @@ const HANDLERS: Record<PluginHostMethodName, BoundPluginHostMethod> = {
   ...PLUGIN_STATUS_BAR_HANDLERS,
   ...PLUGIN_WORKSPACE_ACTION_HANDLERS,
   ...PLUGIN_SESSION_METHOD_HANDLERS,
+  ...PLUGIN_SESSION_SEND_HANDLERS,
   ...PLUGIN_SESSION_TRANSFER_HANDLERS
 }
 
