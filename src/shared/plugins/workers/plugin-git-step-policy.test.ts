@@ -34,13 +34,13 @@ describe('checkPluginGitStep', () => {
         '--no-recurse-submodules',
         '--',
         'origin',
-        '+refs/handover/abc:refs/imperum-handover/h_1'
+        '+refs/handover/abc:refs/handover/h_1'
       ])
     ).toBe(true)
     expect(allowed(['rev-list', '--parents', '-n', '1', SHA])).toBe(true)
     expect(allowed(['log', '-1', '--format=%B', SHA])).toBe(true)
     expect(allowed(['restore', `--source=${SHA}`, '--worktree', '--', '.'])).toBe(true)
-    expect(allowed(['update-ref', '-d', 'refs/imperum-handover/h_1'])).toBe(true)
+    expect(allowed(['update-ref', '-d', 'refs/handover/chh_0123abcd'])).toBe(true)
     expect(allowed(['remote', 'get-url', '--push', 'origin'])).toBe(true)
     expect(allowed(['worktree', 'list', '--porcelain'])).toBe(true)
   })
@@ -93,7 +93,20 @@ describe('checkPluginGitStep', () => {
     expect(allowed(['fetch', '--', 'origin', 'refs/heads/*:refs/x/*'])).toBe(false)
     expect(allowed(['fetch', '--prune', 'origin'])).toBe(false)
     expect(allowed(['update-ref', '-d', 'refs/heads/main'])).toBe(false)
-    expect(allowed(['update-ref', 'refs/imperum-handover/h_1', SHA])).toBe(false)
+    expect(allowed(['update-ref', 'refs/handover/h_1', SHA])).toBe(false)
+    for (const ref of [
+      'refs/Heads/main',
+      'refs/replace/x',
+      'refs/stash',
+      'refs/notes/commits',
+      'refs/handover/../x',
+      'refs/imperum-handover/h_1'
+    ]) {
+      expect(allowed(['update-ref', '-d', ref])).toBe(false)
+      expect(allowed(['fetch', '--', 'origin', `+refs/handover/abc:${ref}`])).toBe(false)
+    }
+    expect(allowed(['fetch', '--', 'origin', `${SHA}:refs/handover/chh_0123abcd`])).toBe(true)
+    expect(allowed(['fetch', '--', 'origin', 'refs/heads/main:refs/handover/x'])).toBe(false)
   })
 
   it('keeps diff and path-taking reads inside the repository', () => {

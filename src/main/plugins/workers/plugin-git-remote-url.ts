@@ -20,3 +20,16 @@ export function pluginGitRemoteUrl(remote: string): string | undefined {
   const user = SSH_PROTOCOLS.has(parsed.protocol) && parsed.username ? `${parsed.username}@` : ''
   return `${parsed.protocol}//${user}${parsed.host}${parsed.pathname}`
 }
+
+// `scheme://userinfo@`: a token or password git may echo in an error.
+const URL_USERINFO = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/)([^\s/@]+)@/g
+
+/**
+ * Text with the userinfo of every URL in it removed; an ssh URL keeps a bare user name, which is
+ * not a credential, and scp-like `git@host:path` is left as it is.
+ */
+export function withoutUrlCredentials(text: string): string {
+  return text.replace(URL_USERINFO, (match, scheme: string, userinfo: string) =>
+    /^(?:git\+)?ssh:\/\/$/i.test(scheme) && !userinfo.includes(':') ? match : scheme
+  )
+}

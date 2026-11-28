@@ -3,8 +3,8 @@ import {
   onlyOptions,
   PLUGIN_GIT_REMOTE_NAME,
   positional,
-  PROTECTED_REF,
-  PUSH_DESTINATION,
+  isPluginHandoverRef,
+  isPluginPrivateRef,
   splitAtDashDash
 } from './plugin-git-step-args'
 
@@ -86,14 +86,15 @@ export function checkFetch(rest: readonly string[]): string | null {
   for (const refspec of parsed.refspecs) {
     const spec = refspec.startsWith('+') ? refspec.slice(1) : refspec
     const [source, destination, extra] = spec.split(':')
-    if (extra !== undefined || !source || source.startsWith('-') || spec.includes('*')) {
-      return `fetch refspec ${refspec.slice(0, 64)} is not one source and one destination`
-    }
     if (
-      destination !== undefined &&
-      (!destination.startsWith('refs/') || PROTECTED_REF.test(destination))
+      extra !== undefined ||
+      !source ||
+      !(COMMIT_ID.test(source) || isPluginHandoverRef(source))
     ) {
-      return 'fetch may write only refs outside refs/heads, refs/tags and refs/remotes'
+      return 'fetch reads only a commit id, refs/handover/<name> or refs/heads/handover/<name>'
+    }
+    if (destination !== undefined && !isPluginPrivateRef(destination)) {
+      return 'fetch may write only refs/handover/<name>'
     }
   }
   return null
@@ -114,7 +115,7 @@ export function checkPush(rest: readonly string[]): string | null {
     if (extra !== undefined || !source || !COMMIT_ID.test(source)) {
       return 'push sends one commit id to one ref, never forced or deleting'
     }
-    if (!destination || !PUSH_DESTINATION.test(destination) || destination.includes('..')) {
+    if (!destination || !isPluginHandoverRef(destination)) {
       return 'push may create only refs/handover/<name> or refs/heads/handover/<name>'
     }
   }
@@ -143,8 +144,8 @@ export function checkUpdateRef(rest: readonly string[]): string | null {
   if (flag !== '-d' || !ref || extra !== undefined) {
     return 'update-ref only deletes one ref, with -d'
   }
-  if (!ref.startsWith('refs/') || PROTECTED_REF.test(ref) || ref.includes('..')) {
-    return 'update-ref may delete only refs outside refs/heads, refs/tags and refs/remotes'
+  if (!isPluginPrivateRef(ref)) {
+    return 'update-ref may delete only refs/handover/<name>'
   }
   return oldValue === undefined || COMMIT_ID.test(oldValue)
     ? null

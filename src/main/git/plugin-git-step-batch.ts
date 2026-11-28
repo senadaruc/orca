@@ -18,7 +18,7 @@ import type {
   PluginGitStepOutcome,
   PluginGitSubcommand
 } from '../../shared/plugins/workers/plugin-git-step-args'
-import { pluginGitRemoteUrl } from '../plugins/workers/plugin-git-remote-url'
+import { pluginGitRemoteUrl, withoutUrlCredentials } from '../plugins/workers/plugin-git-remote-url'
 
 /** What a batch's stdout may total in its answer; later steps get what earlier ones left. */
 export const PLUGIN_GIT_BATCH_STDOUT_MAX_BYTES = 512 * 1024
@@ -37,6 +37,11 @@ function safeRemoteUrl(url: string): string {
 }
 
 /** `remote` and remote-URL `config` output with every URL's credentials removed. */
+/** A step's stdout with no URL credential left, whatever the step printed. */
+function cleanStdout(subcommand: PluginGitSubcommand, rest: string[], stdout: string): string {
+  return withoutUrlCredentials(withoutCredentials(subcommand, rest, stdout))
+}
+
 function withoutCredentials(subcommand: PluginGitSubcommand, rest: string[], stdout: string) {
   const urlsOnly =
     (subcommand === 'remote' && rest[0] === 'get-url') ||
@@ -189,8 +194,11 @@ export async function runPluginGitSteps(input: {
       let outcome: PluginGitStepOutcome
       try {
         const result = await run(pluginGitStepArgv(step.subcommand, rest, noHooksPath), step.stdin)
-        const stdout = bounded(withoutCredentials(step.subcommand, rest, result.stdout), stdoutRoom)
-        const stderr = bounded(result.stderr, PLUGIN_GIT_STEP_STDERR_MAX_BYTES)
+        const stdout = bounded(cleanStdout(step.subcommand, rest, result.stdout), stdoutRoom)
+        const stderr = bounded(
+          withoutUrlCredentials(result.stderr),
+          PLUGIN_GIT_STEP_STDERR_MAX_BYTES
+        )
         outcome = {
           subcommand: step.subcommand,
           exitCode: 0,
@@ -202,8 +210,11 @@ export async function runPluginGitSteps(input: {
       } catch (error) {
         input.signal?.throwIfAborted()
         const { rawStdout, ...failed } = failedStep(step.subcommand, error)
-        const stdout = bounded(rawStdout, stdoutRoom)
-        const stderr = bounded(failed.stderr, PLUGIN_GIT_STEP_STDERR_MAX_BYTES)
+        const stdout = bounded(cleanStdout(step.subcommand, rest, rawStdout), stdoutRoom)
+        const stderr = bounded(
+          withoutUrlCredentials(failed.stderr),
+          PLUGIN_GIT_STEP_STDERR_MAX_BYTES
+        )
         outcome = {
           ...failed,
           stdout: stdout.text,

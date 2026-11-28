@@ -56,11 +56,23 @@ export type PluginGitStepBatchOutcome = {
 /** A remote as `git remote add` names it; never a URL or a path. */
 export const PLUGIN_GIT_REMOTE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 /** The only refs a plugin may push: handover refs and branches, one plain name deep. */
-export const PUSH_DESTINATION = /^refs\/(?:heads\/)?handover\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 export const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 // `ext::`, `fd::` and any other transport helper address.
 export const TRANSPORT_HELPER = /^[A-Za-z][A-Za-z0-9+.-]*::/
-export const PROTECTED_REF = /^refs\/(?:heads|tags|remotes)\//
+const REF_NAME = '[A-Za-z0-9][A-Za-z0-9._-]{0,127}'
+/** The one local namespace a plugin's steps may write or delete: `refs/handover/<name>`. The
+ *  prefix matches exactly in lower case, so `refs/Heads/...` never aliases a branch on a
+ *  case-insensitive disk. */
+const PRIVATE_REF = new RegExp(`^refs/handover/${REF_NAME}$`)
+/** Handover refs a remote holds: the ref, or the branch fallback for hosts that refuse it. */
+const HANDOVER_REF = new RegExp(`^refs/(?:heads/)?handover/${REF_NAME}$`)
+
+function isPlainRefName(ref: string): boolean {
+  return !ref.includes('..') && !ref.includes('@{') && !ref.endsWith('.lock')
+}
+
+export const isPluginPrivateRef = (ref: string) => PRIVATE_REF.test(ref) && isPlainRefName(ref)
+export const isPluginHandoverRef = (ref: string) => HANDOVER_REF.test(ref) && isPlainRefName(ref)
 
 const SUBCOMMANDS: ReadonlySet<string> = new Set(PLUGIN_GIT_SUBCOMMANDS)
 
