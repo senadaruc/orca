@@ -1,3 +1,4 @@
+// @protected-copy: names what a screen share captures, in the consent picker and the sharing pill.
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import type { Tab } from '../../../../shared/tab-types'
@@ -5,7 +6,20 @@ import type { Tab } from '../../../../shared/tab-types'
 const GROUP_PANE_PREFIX = 'group:'
 export const PLUGIN_PANEL_PANE_ID = 'plugin-panel'
 
-export type ScreenSharePaneOption = { paneId: string; label: string }
+/**
+ * What is shared: `kind` is host wording; `title` comes from the content (a shell or program sets a
+ * terminal's title, a web page its tab's) and must be shown as attributed data, never as wording.
+ */
+export type ScreenShareTargetName = { kind: string; title: string | null }
+
+export type ScreenSharePaneOption = { paneId: string; name: ScreenShareTargetName }
+
+// Why a cap: a content-set title must not crowd out the host wording around it.
+const MAX_TITLE_LENGTH = 80
+
+export function screenShareTargetLabel(name: ScreenShareTargetName): string {
+  return name.title ? `${name.kind} · ${name.title}` : name.kind
+}
 
 /**
  * Where a pane is drawn. Terminals, chats and browsers render in retained overlays anchored over
@@ -92,26 +106,20 @@ export function listScreenSharePanes(): ScreenSharePaneOption[] {
     if (!tab || !isPainted(queryByAttribute('data-tab-group-body-id', group.id))) {
       continue
     }
-    const title = tab.customLabel?.trim() || tab.label
+    const title = (tab.customLabel?.trim() || tab.label).trim().slice(0, MAX_TITLE_LENGTH)
     options.push({
       paneId: `${GROUP_PANE_PREFIX}${group.id}`,
-      label: `${tabKindLabel(tab)} · ${title}`
+      name: { kind: tabKindLabel(tab), title: title || null }
     })
   }
   if (isPainted(document.querySelector<HTMLElement>('[data-plugin-panel-surface]'))) {
     options.push({
       paneId: PLUGIN_PANEL_PANE_ID,
-      label: translate('screenShare.pane.pluginPanel', 'Plugin panel')
+      // The plugin's own panel title stays out: it is plugin-controlled.
+      name: { kind: translate('screenShare.pane.pluginPanel', 'Plugin panel'), title: null }
     })
   }
   return options
-}
-
-export function screenSharePaneLabel(paneId: string): string {
-  return (
-    listScreenSharePanes().find((option) => option.paneId === paneId)?.label ??
-    translate('screenShare.pane.fallbackLabel', 'One pane')
-  )
 }
 
 /** False once the pane was closed, as opposed to merely not drawn (another workspace is shown). */

@@ -23,6 +23,7 @@ import {
   listScreenSharePanes,
   type ScreenSharePaneOption
 } from '@/lib/screen-share/screen-share-pane-targets'
+import { ScreenShareTargetNameLabel } from './ScreenShareTargetNameLabel'
 import {
   closeScreenSharePicker,
   startScreenShare,
@@ -80,11 +81,11 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
         if (!pane) {
           return
         }
-        await startScreenShare({ target: 'pane', paneId: pane.paneId }, pane.label)
+        await startScreenShare({ target: 'pane', paneId: pane.paneId }, pane.name)
       } else {
         await startScreenShare(
           { target: 'window' },
-          translate('screenShare.label.window', 'this window')
+          { kind: translate('screenShare.label.window', 'this window'), title: null }
         )
       }
       closeScreenSharePicker()
@@ -140,7 +141,7 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
                   <SelectContent>
                     {panes.map((pane) => (
                       <SelectItem key={pane.paneId} value={pane.paneId}>
-                        {pane.label}
+                        <ScreenShareTargetNameLabel name={pane.name} />
                       </SelectItem>
                     ))}
                   </SelectContent>

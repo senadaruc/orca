@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { translate } from '@/i18n/i18n'
 import { useScreenShareSessionStore } from '@/lib/screen-share/screen-share-session'
+import { ScreenShareTargetNameLabel } from './ScreenShareTargetNameLabel'
 import type { ScreenShareEndReason } from '../../../../shared/screen-share/screen-share-capture-types'
 
 function endNotice(reason: ScreenShareEndReason): string {
@@ -32,6 +33,7 @@ const NO_WINDOW_DRAG: React.CSSProperties & { WebkitAppRegion: 'no-drag' } = {
  */
 export function ScreenShareActivePill(): React.JSX.Element | null {
   const capture = useScreenShareSessionStore((state) => state.capture)
+  const targetName = useScreenShareSessionStore((state) => state.targetName)
   const lastEndReason = useScreenShareSessionStore((state) => state.lastEndReason)
   const pillRef = useRef<HTMLDivElement | null>(null)
 
@@ -81,9 +83,12 @@ export function ScreenShareActivePill(): React.JSX.Element | null {
         onPointerDown={(event) => event.stopPropagation()}
       >
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-destructive" />
-        <span className="max-w-64 truncate">
-          {translate('screenShare.pill.sharing', 'Sharing {{target}}', { target: capture.label })}
-        </span>
+        <span className="shrink-0">{translate('screenShare.pill.sharing', 'Sharing')}</span>
+        {targetName ? (
+          <span className="max-w-64 min-w-0">
+            <ScreenShareTargetNameLabel name={targetName} />
+          </span>
+        ) : null}
         <Button type="button" variant="outline" size="xs" onClick={capture.stop}>
           {translate('screenShare.pill.stop', 'Stop')}
         </Button>

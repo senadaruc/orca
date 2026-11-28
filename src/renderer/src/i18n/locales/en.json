@@ -24481,7 +24481,7 @@
       "sourceEnded": "Sharing stopped."
     },
     "pill": {
-      "sharing": "Sharing {{target}}",
+      "sharing": "Sharing",
       "stop": "Stop"
     },
     "preview": {
@@ -24518,8 +24518,7 @@
         "simulator": "Simulator",
         "editor": "Editor"
       },
-      "pluginPanel": "Plugin panel",
-      "fallbackLabel": "One pane"
+      "pluginPanel": "Plugin panel"
     }
   }
 }

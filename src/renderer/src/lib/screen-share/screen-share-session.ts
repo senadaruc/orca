@@ -6,9 +6,12 @@ import type {
   ScreenShareTrackSink
 } from '../../../../shared/screen-share/screen-share-capture-types'
 import { startScreenShareCapture } from './screen-share-capture'
+import { screenShareTargetLabel, type ScreenShareTargetName } from './screen-share-pane-targets'
 
 type ScreenShareSessionState = {
   capture: ScreenShareCapture | null
+  /** The shared target's name, split so the pill can attribute the content-set title. */
+  targetName: ScreenShareTargetName | null
   pickerOpen: boolean
   /** Why the last capture ended on its own, for a one-time notice; cleared when read. */
   lastEndReason: ScreenShareEndReason | null
@@ -16,6 +19,7 @@ type ScreenShareSessionState = {
 
 export const useScreenShareSessionStore = create<ScreenShareSessionState>()(() => ({
   capture: null,
+  targetName: null,
   pickerOpen: false,
   lastEndReason: null
 }))
@@ -64,18 +68,22 @@ export function closeScreenSharePicker(): void {
   useScreenShareSessionStore.setState({ pickerOpen: false })
 }
 
-export async function startScreenShare(target: ScreenShareTarget, label: string): Promise<void> {
-  const capture = await startScreenShareCapture(target, label)
+export async function startScreenShare(
+  target: ScreenShareTarget,
+  name: ScreenShareTargetName
+): Promise<void> {
+  const capture = await startScreenShareCapture(target, screenShareTargetLabel(name))
   capture.onEnded((reason) => {
     detachAllSinks()
     if (useScreenShareSessionStore.getState().capture === capture) {
       useScreenShareSessionStore.setState({
         capture: null,
+        targetName: null,
         lastEndReason: reason === 'stopped' || reason === 'replaced' ? null : reason
       })
     }
   })
-  useScreenShareSessionStore.setState({ capture, lastEndReason: null })
+  useScreenShareSessionStore.setState({ capture, targetName: name, lastEndReason: null })
   for (const sink of sinks) {
     attachSink(sink, capture)
   }
