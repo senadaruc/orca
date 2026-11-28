@@ -7,7 +7,7 @@ import type {
   GrazrPoolTransferFailure
 } from '../../../../shared/grazr-api-types'
 import { grazrHostKey, type GrazrHostRef } from '../../../../shared/grazr-host'
-import type { GrazrPoolView } from '../../../../shared/grazr-pool-view'
+import { isGrazrPoolHost, type GrazrPoolView } from '../../../../shared/grazr-pool-view'
 import type { GrazrStatusReport } from '../../../../shared/grazr-status-report'
 import {
   applyGrazrCreditAddChange,
@@ -49,8 +49,7 @@ function failureOf(failure: GrazrPoolTransferFailure, userKey: boolean): GrazrCr
 // The hosts an organization can be added to: those running the pool, with the dialog's own first.
 function poolHosts(own: PoolHost, view: GrazrPoolView | null): PoolHost[] {
   const capable = (view?.hosts ?? []).filter((h) => h.status === 'pool' || h.status === 'empty')
-  const isOwn = (h: PoolHost): boolean =>
-    h.hostKey === own.hostKey || grazrHostKey(h.host) === own.hostKey
+  const isOwn = (h: PoolHost): boolean => isGrazrPoolHost(h, own.host)
   const ownHost = capable.find(isOwn) ?? own
   return [ownHost, ...capable.filter((h) => !isOwn(h))]
 }

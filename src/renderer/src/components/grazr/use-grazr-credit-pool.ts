@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import type {
   GrazrActionResult,
+  GrazrApiModeRequest,
   GrazrPoolAddRequest,
   GrazrPoolAddResult,
   GrazrPoolHostActionResult,
@@ -42,6 +43,41 @@ export type GrazrCreditPool = {
   sendKeys: (request: GrazrPoolSendKeysRequest) => Promise<GrazrPoolSendKeysResult | null>
   installCli: (host: GrazrHostRef) => Promise<void>
   addOrganization: (request: GrazrPoolAddRequest) => Promise<GrazrPoolAddResult | null>
+  /** True when the host's engine took the change. */
+  changeApiMode: (request: GrazrApiModeRequest) => Promise<boolean>
+}
+
+function apiModeDone(request: GrazrApiModeRequest): string {
+  switch (request.op) {
+    case 'on':
+      return translate('grazr.dialog.credits.apiMode.turnedOn', 'Sessions use API credits now')
+    case 'off':
+      return translate(
+        'grazr.dialog.credits.apiMode.turnedOff',
+        'Sessions are back on the subscription accounts'
+      )
+    case 'use':
+      return translate('grazr.dialog.credits.apiMode.usingNow', 'Sessions use {{label}} now', {
+        label: request.label
+      })
+    case 'next':
+      return translate(
+        'grazr.dialog.credits.apiMode.switched',
+        'Sessions use the next organization now'
+      )
+    case 'attest':
+      return request.attested
+        ? translate('grazr.dialog.credits.apiMode.attested', 'Confirmed for {{label}}', {
+            label: request.label
+          })
+        : translate(
+            'grazr.dialog.credits.apiMode.unattested',
+            'Confirmation withdrawn for {{label}}',
+            {
+              label: request.label
+            }
+          )
+  }
 }
 
 /** The credit pool across every host, read on the dialog's cadence and when the window regains focus. */
@@ -142,6 +178,24 @@ export function useGrazrCreditPool(pollMs: number): GrazrCreditPool {
     [guarded]
   )
 
+  const changeApiMode = useCallback(
+    (request: GrazrApiModeRequest) =>
+      guarded(async () => {
+        const result = await window.api.grazr.poolApiMode(request)
+        if (!result.ok) {
+          toast.error(result.message)
+          return false
+        }
+        toast.success(apiModeDone(request))
+        // The engine's own words: an environment or a hook that keeps API mode from working.
+        for (const warning of result.warnings) {
+          toast.warning(warning)
+        }
+        return true
+      }, false),
+    [guarded]
+  )
+
   return {
     view,
     loading,
@@ -152,6 +206,7 @@ export function useGrazrCreditPool(pollMs: number): GrazrCreditPool {
     removeOrganization,
     sendKeys,
     installCli,
-    addOrganization
+    addOrganization,
+    changeApiMode
   }
 }

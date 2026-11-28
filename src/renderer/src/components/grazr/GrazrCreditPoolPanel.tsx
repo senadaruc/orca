@@ -3,22 +3,30 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { translate } from '@/i18n/i18n'
 import type { GrazrHostRef } from '../../../../shared/grazr-host'
-import type { GrazrPoolHostView, GrazrPoolView } from '../../../../shared/grazr-pool-view'
+import {
+  isGrazrPoolHost,
+  type GrazrPoolHostView,
+  type GrazrPoolOrganizationView,
+  type GrazrPoolView
+} from '../../../../shared/grazr-pool-view'
 import { formatCreditUsd } from './grazr-credit-format'
+import { GrazrApiModeControls, type GrazrApiModeActions } from './GrazrApiModeControls'
 import { grazrCreditKeyTargets } from './GrazrCreditSendKeysDialog'
 import {
   GrazrCreditOrganizationRow,
+  type GrazrCreditApiRow,
   type GrazrCreditRowActions
 } from './GrazrCreditOrganizationRow'
 
 export const GRAZR_RUN_COMMAND = 'grazr run -- claude -p "…"'
 
-export type GrazrCreditPanelActions = GrazrCreditRowActions & {
-  onAddOrganization: () => void
-  onInstallCli: (host: GrazrHostRef) => void
-  onCopyCommand: () => void
-  onRetry: () => void
-}
+export type GrazrCreditPanelActions = GrazrCreditRowActions &
+  GrazrApiModeActions & {
+    onAddOrganization: () => void
+    onInstallCli: (host: GrazrHostRef) => void
+    onCopyCommand: () => void
+    onRetry: () => void
+  }
 
 function CreditSkeleton(): React.JSX.Element {
   return (
@@ -37,6 +45,26 @@ function uncertaintyNote(view: GrazrPoolView): string | null {
   return unreadable
     ? translate('grazr.dialog.credits.hostNotRead', 'a host could not be read')
     : translate('grazr.dialog.credits.unknownCost', 'some runs have unknown cost')
+}
+
+// Only an engine with API mode, holding the organization, has markers and actions for it.
+function apiRowOf(
+  organization: GrazrPoolOrganizationView,
+  apiHost: GrazrPoolHostView | null
+): GrazrCreditApiRow | null {
+  const apiMode = apiHost?.apiMode ?? null
+  const member = organization.hosts.find((held) => held.hostKey === apiHost?.hostKey)
+  if (apiMode === null || member === undefined) {
+    return null
+  }
+  const leftOut = !member.attested && !apiMode.allow_unattested
+  return {
+    member,
+    apiModeOn: apiMode.enabled,
+    isNext: apiMode.next?.id === member.id,
+    usable: member.state === 'ready' && !leftOut,
+    leftOut
+  }
 }
 
 function HostNotes({ hosts }: { hosts: readonly GrazrPoolHostView[] }): React.JSX.Element | null {
@@ -93,12 +121,15 @@ function HostNotes({ hosts }: { hosts: readonly GrazrPoolHostView[] }): React.JS
 // The credit pool as the dialog shows it: a pure view of the pool and its callbacks, so a fixture can render it.
 export function GrazrCreditPoolPanel({
   view,
+  apiHost,
   loading,
   loadError,
   busy,
   actions
 }: {
   view: GrazrPoolView | null
+  /** The dialog's host, whose API mode the section shows. */
+  apiHost: GrazrHostRef
   loading: boolean
   loadError: string | null
   busy: boolean
@@ -108,6 +139,9 @@ export function GrazrCreditPoolPanel({
   const cliMissing = keyHosts.filter((host) => !host.cliInstalled)
   const note = view ? uncertaintyNote(view) : null
   const hasOrganizations = (view?.organizations.length ?? 0) > 0
+  const apiHostView = view?.hosts.find((h) => isGrazrPoolHost(h, apiHost)) ?? null
+  const showApiMode =
+    hasOrganizations && (apiHostView?.status === 'pool' || apiHostView?.status === 'too-old')
 
   return (
     <section
@@ -161,6 +195,15 @@ export function GrazrCreditPoolPanel({
         </p>
       )}
 
+      {view && apiHostView && showApiMode && (
+        <GrazrApiModeControls
+          apiMode={apiHostView.apiMode}
+          hostLabel={view.hosts.length > 1 ? apiHostView.hostLabel : null}
+          busy={busy}
+          actions={actions}
+        />
+      )}
+
       {view && hasOrganizations && (
         <>
           <ul className="divide-y divide-border rounded-md border border-border">
@@ -173,6 +216,7 @@ export function GrazrCreditPoolPanel({
                   organization.hosts.some((h) => h.keyPresent) &&
                   grazrCreditKeyTargets(organization, view.hosts).length > 0
                 }
+                api={apiRowOf(organization, apiHostView)}
                 actionsDisabled={busy}
                 actions={actions}
               />
@@ -217,12 +261,14 @@ export function GrazrCreditPoolPanel({
               </Button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {translate(
-              'grazr.dialog.credits.headlessOnly',
-              'Only headless runs use these credits. Interactive sessions stay on your subscription.'
-            )}
-          </p>
+          {apiHostView?.apiMode?.enabled !== true && (
+            <p className="text-xs text-muted-foreground">
+              {translate(
+                'grazr.dialog.credits.headlessOnly',
+                'Only headless runs use these credits. Interactive sessions stay on your subscription.'
+              )}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             {translate(
               'grazr.dialog.credits.neverPay',

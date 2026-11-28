@@ -46,11 +46,20 @@ export function isEngineVersionOlder(installed: string, bundled: string): boolea
 
 const FIRST_POOL_ENGINE: EngineVersion = { base: [0, 4, 7], fork: 19 }
 
-/** The credit pool (`pool` in status, the `org` verbs) arrived in 0.4.7+fork.19. */
-export function supportsPool(version: string | null): boolean {
+const FIRST_API_MODE_ENGINE: EngineVersion = { base: [0, 4, 7], fork: 23 }
+
+function isAtLeast(version: string | null, first: EngineVersion): boolean {
   const parsed = version === null ? null : parseEngineVersion(version)
-  return parsed !== null && compareEngineVersions(parsed, FIRST_POOL_ENGINE) >= 0
+  return parsed !== null && compareEngineVersions(parsed, first) >= 0
 }
+
+/** The credit pool (`pool` in status, the `org` verbs) arrived in 0.4.7+fork.19. */
+export const supportsPool = (version: string | null): boolean =>
+  isAtLeast(version, FIRST_POOL_ENGINE)
+
+/** API mode (`api-mode`, `org use`, `org next`, `org set LABEL attested`) arrived in 0.4.7+fork.23. */
+export const supportsApiMode = (version: string | null): boolean =>
+  isAtLeast(version, FIRST_API_MODE_ENGINE)
 
 // Why: only a reachable host with a reported version can be known to be behind the bundled engine.
 export function isEngineOutdated(

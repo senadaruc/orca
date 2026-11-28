@@ -8,6 +8,7 @@ import type { GrazrKeyExport, GrazrRunResult } from './grazr-engine-runner'
 /** One host's engine, resolved and held in that host's queue for the length of a task. */
 export type GrazrHostRun = {
   label: string
+  run(verb: GrazrVerb, args: readonly string[], timeoutMs: number): Promise<GrazrRunResult>
   withInput(
     verb: GrazrVerb,
     args: readonly string[],

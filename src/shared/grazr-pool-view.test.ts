@@ -31,6 +31,7 @@ function organization(
     updated_at: null,
     settings_updated_at: null,
     auto_reload_attested_at: null,
+    active: false,
     merge: null,
     ...fields
   }
@@ -42,7 +43,8 @@ const poolOf = (organizations: GrazrPoolOrganization[]): GrazrPool => ({
   total_grant_usd: 0,
   total_remaining_usd: 0,
   usable_here_usd: 0,
-  organizations
+  organizations,
+  api_mode: null
 })
 
 const LOCAL: GrazrHostRef = { kind: 'local' }

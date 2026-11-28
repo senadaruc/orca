@@ -4,9 +4,15 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import { z } from 'zod'
-import type { GrazrApi, GrazrPoolAddResult, GrazrPoolApi } from '../../shared/grazr-api-types'
+import type {
+  GrazrApi,
+  GrazrApiModeResult,
+  GrazrPoolAddResult,
+  GrazrPoolApi
+} from '../../shared/grazr-api-types'
 import { grazrHostKey, GrazrHostRefSchema } from '../../shared/grazr-host'
 import {
+  GrazrApiModeRequestSchema,
   GrazrPoolAddRequestSchema,
   GRAZR_POOL_HOST_FIELDS,
   GRAZR_POOL_KEY_STORES,
@@ -240,6 +246,21 @@ export function registerGrazrPoolHandlers(pool: GrazrPoolApi): void {
       })
     }
     return pool.poolAdd(parsed.data)
+  })
+  // Why: never throws, as pool:add, so a refusal reaches the renderer as a typed reply.
+  ipcMain.handle('grazr:pool:apiMode', (_event, args: unknown): Promise<GrazrApiModeResult> => {
+    const parsed = GrazrApiModeRequestSchema.safeParse(args)
+    if (!parsed.success) {
+      return Promise.resolve({
+        ok: false,
+        reason: 'refused',
+        message: translateMain(
+          'grazr.main.apiModeInvalid',
+          'The API mode change has a value the engine does not take.'
+        )
+      })
+    }
+    return pool.poolApiMode(parsed.data)
   })
   ipcMain.handle('grazr:pool:cliInstall', (_event, args: unknown) =>
     pool.poolCliInstall(HostArgs.parse(args).host)

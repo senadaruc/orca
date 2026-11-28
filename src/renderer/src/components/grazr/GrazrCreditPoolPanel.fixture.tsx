@@ -1,5 +1,6 @@
 import { defineFixture } from '../../component-fixtures/component-fixture'
 import type { GrazrHostRef } from '../../../../shared/grazr-host'
+import type { GrazrApiMode } from '../../../../shared/grazr-status-report'
 import type {
   GrazrPoolHostView,
   GrazrPoolOrganizationHost,
@@ -21,7 +22,36 @@ const actions = {
   onSendKeys: noop,
   onMarkNotEmpty: noop,
   onRemove: noop,
-  onOpenBilling: noop
+  onOpenBilling: noop,
+  onUseOrganization: noop,
+  onAttest: noop,
+  onRevokeAttest: noop,
+  onTurnOn: noop,
+  onTurnOff: noop,
+  onNext: noop
+}
+
+const apiOff: GrazrApiMode = {
+  enabled: false,
+  since: null,
+  active: null,
+  next: { id: 'personal-local', label: 'personal' },
+  on_exhausted: 'subscription',
+  entered_by: null,
+  allow_unattested: false,
+  skipped_unattested: [],
+  helper_installed: false,
+  paused_subscription_rotation: false
+}
+const apiOn: GrazrApiMode = {
+  ...apiOff,
+  enabled: true,
+  since: '2026-11-28T08:00:00Z',
+  active: { id: 'personal-local', label: 'personal' },
+  next: { id: 'team-local', label: 'team' },
+  entered_by: 'user',
+  helper_installed: true,
+  paused_subscription_rotation: true
 }
 
 const localRef: GrazrHostRef = { kind: 'local' }
@@ -33,10 +63,11 @@ const local: GrazrPoolHostView = {
   host: localRef,
   local: true,
   status: 'pool',
-  version: '0.4.7+fork.22',
+  version: '0.4.7+fork.23',
   cliInstalled: true,
   message: null,
-  mergeProblem: null
+  mergeProblem: null,
+  apiMode: apiOff
 }
 const remote: GrazrPoolHostView = {
   hostKey: 'ssh:build-box',
@@ -44,10 +75,11 @@ const remote: GrazrPoolHostView = {
   host: buildBox,
   local: false,
   status: 'pool',
-  version: '0.4.7+fork.22',
+  version: '0.4.7+fork.23',
   cliInstalled: false,
   message: null,
-  mergeProblem: null
+  mergeProblem: null,
+  apiMode: apiOff
 }
 
 function held(
@@ -58,10 +90,13 @@ function held(
     hostKey: host.hostKey,
     hostLabel: host.hostLabel,
     host: host.host,
+    id: `${fields.label}-${host.hostKey}`,
     keyPresent: true,
     keyStore: 'keychain',
     state: 'ready',
     remainingUsd: 0,
+    active: false,
+    attested: true,
     ...fields
   }
 }
@@ -125,7 +160,7 @@ const spent = organization({
   emptyUntil: '2026-12-20',
   renewsAt: '2026-12-20',
   reconciledAgeMs: null,
-  hosts: [held(local, { label: 'lab', state: 'empty' })]
+  hosts: [held(local, { label: 'lab', state: 'empty', attested: false })]
 })
 const keyless = organization({
   key: 'org-spare',
@@ -157,10 +192,47 @@ const tooOld: GrazrPoolView = {
   totals: { grantUsd: 200, remainingUsd: 164.5, uncertain: true }
 }
 
+function withApiMode(view: GrazrPoolView, apiMode: GrazrApiMode | null): GrazrPoolView {
+  const activeId = apiMode?.active?.id
+  return {
+    ...view,
+    hosts: view.hosts.map((host) => (host.hostKey === local.hostKey ? { ...host, apiMode } : host)),
+    organizations: view.organizations.map((entry) => ({
+      ...entry,
+      hosts: entry.hosts.map((member) => ({ ...member, active: member.id === activeId }))
+    }))
+  }
+}
+
+const side = organization({
+  key: 'org-side',
+  label: 'side',
+  accountName: 'side@example.com',
+  grantUsd: 100,
+  remainingUsd: 100,
+  hosts: [held(local, { label: 'side', remainingUsd: 100, attested: false })]
+})
+
+const team = organization({
+  key: 'org-team',
+  label: 'team',
+  accountName: 'Team Max',
+  grantUsd: 200,
+  remainingUsd: 120,
+  hosts: [held(local, { label: 'team', remainingUsd: 120 })]
+})
+
+const onlyHere = (organizations: GrazrPoolOrganizationView[]): GrazrPoolView => ({
+  organizations,
+  hosts: [local],
+  totals: { grantUsd: 600, remainingUsd: 395.7, uncertain: false }
+})
+
 const frame = (view: GrazrPoolView | null, loading = false): React.JSX.Element => (
   <div className="bg-background p-6">
     <GrazrCreditPoolPanel
       view={view}
+      apiHost={localRef}
       loading={loading}
       loadError={null}
       busy={false}
@@ -173,3 +245,25 @@ export const emptyPool = defineFixture({ width: 672, render: () => frame(empty) 
 export const threeOrganizations = defineFixture({ width: 672, render: () => frame(populated) })
 export const hostTooOld = defineFixture({ width: 672, render: () => frame(tooOld) })
 export const loading = defineFixture({ width: 672, render: () => frame(null, true) })
+export const apiModeOff = defineFixture({
+  width: 672,
+  render: () => frame(onlyHere([personal, team, spent]))
+})
+export const apiModeOn = defineFixture({
+  width: 672,
+  render: () => frame(withApiMode(onlyHere([personal, team, spent]), apiOn))
+})
+export const apiModeSkipped = defineFixture({
+  width: 672,
+  render: () =>
+    frame(
+      withApiMode(onlyHere([personal, team, side, spent]), {
+        ...apiOn,
+        skipped_unattested: [{ id: 'side-local', label: 'side' }]
+      })
+    )
+})
+export const apiModeEngineTooOld = defineFixture({
+  width: 672,
+  render: () => frame(withApiMode(onlyHere([personal, team]), null))
+})

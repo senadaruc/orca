@@ -1,5 +1,10 @@
-import type { GrazrHostRef } from './grazr-host'
-import type { GrazrPool, GrazrPoolOrganization, GrazrPoolState } from './grazr-status-report'
+import { grazrHostKey, type GrazrHostRef } from './grazr-host'
+import type {
+  GrazrApiMode,
+  GrazrPool,
+  GrazrPoolOrganization,
+  GrazrPoolState
+} from './grazr-status-report'
 
 // The credit pool across this computer and the hosts Orca reaches: one row per organization,
 // however many hosts hold it, and the totals.
@@ -23,11 +28,17 @@ export type GrazrPoolHostRef = { hostKey: string; hostLabel: string; host: Grazr
 /** An organization as one host has it. Its label is that host's own name for it, so set and
  *  remove on that host take this label. */
 export type GrazrPoolOrganizationHost = GrazrPoolHostRef & {
+  /** That host's engine id for the organization. */
+  id: string
   label: string
   keyPresent: boolean
   keyStore: string | null
   state: GrazrPoolState
   remainingUsd: number
+  /** API mode on that host has interactive sessions on this organization. */
+  active: boolean
+  /** Someone confirmed it has no purchased credits and auto-reload is off. */
+  attested: boolean
 }
 
 export type GrazrPoolOrganizationView = {
@@ -68,6 +79,14 @@ export type GrazrPoolHostView = GrazrPoolHostRef & {
   cliInstalled: boolean
   message: string | null
   mergeProblem: string | null
+  /** Null when the host's engine reports no API mode: it predates it, or it has no pool. */
+  apiMode: GrazrApiMode | null
+}
+
+/** Whether a pool host is the one a dialog shows, which may name it by another kind of ref. */
+export function isGrazrPoolHost(candidate: GrazrPoolHostRef, host: GrazrHostRef): boolean {
+  const key = grazrHostKey(host)
+  return candidate.hostKey === key || grazrHostKey(candidate.host) === key
 }
 
 export type GrazrPoolView = {
@@ -162,11 +181,14 @@ function organizationView(group: Group, nowMs: number): GrazrPoolOrganizationVie
       hostKey: reading.hostKey,
       hostLabel: reading.hostLabel,
       host: reading.host,
+      id: organization.id,
       label: organization.label,
       keyPresent: organization.key.present,
       keyStore: organization.key.store,
       state: organization.state,
-      remainingUsd: organization.remaining_usd
+      remainingUsd: organization.remaining_usd,
+      active: organization.active,
+      attested: organization.auto_reload_attested_at !== null
     }))
   }
 }
@@ -187,7 +209,8 @@ function hostView(reading: GrazrPoolHostReading): GrazrPoolHostView {
         status: pool !== null && pool.organizations.length > 0 ? 'pool' : 'empty',
         version,
         cliInstalled: pool?.cli_installed ?? false,
-        message: null
+        message: null,
+        apiMode: pool?.api_mode ?? null
       }
     }
     case 'too-old':
@@ -196,7 +219,8 @@ function hostView(reading: GrazrPoolHostReading): GrazrPoolHostView {
         status: 'too-old',
         version: reading.reading.version,
         cliInstalled: false,
-        message: null
+        message: null,
+        apiMode: null
       }
     case 'unreachable':
       return {
@@ -204,7 +228,8 @@ function hostView(reading: GrazrPoolHostReading): GrazrPoolHostView {
         status: 'unreachable',
         version: null,
         cliInstalled: false,
-        message: reading.reading.message
+        message: reading.reading.message,
+        apiMode: null
       }
   }
 }

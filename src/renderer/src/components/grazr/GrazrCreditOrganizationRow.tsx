@@ -13,8 +13,14 @@ import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 import type {
   GrazrPoolHostView,
+  GrazrPoolOrganizationHost,
   GrazrPoolOrganizationView
 } from '../../../../shared/grazr-pool-view'
+import {
+  grazrApiModeAttestAction,
+  grazrApiModeLeftOut,
+  grazrApiModeRevokeAction
+} from './grazr-api-mode-copy'
 import {
   creditPercentLeft,
   formatCreditAge,
@@ -34,12 +40,59 @@ export type GrazrCreditRowActions = {
   onMarkNotEmpty: (organization: GrazrPoolOrganizationView) => void
   onRemove: (organization: GrazrPoolOrganizationView) => void
   onOpenBilling: () => void
+  onUseOrganization: (member: GrazrPoolOrganizationHost) => void
+  onAttest: (member: GrazrPoolOrganizationHost) => void
+  onRevokeAttest: (member: GrazrPoolOrganizationHost) => void
+}
+
+/** The organization as the dialog's host has it, on an engine with API mode. */
+export type GrazrCreditApiRow = {
+  member: GrazrPoolOrganizationHost
+  apiModeOn: boolean
+  isNext: boolean
+  /** API mode on that host may put sessions on it now. */
+  usable: boolean
+  /** Unattested, so API mode on that host passes it over. */
+  leftOut: boolean
+}
+
+function ApiMenuItems({
+  api,
+  disabled,
+  actions
+}: {
+  api: GrazrCreditApiRow
+  disabled: boolean
+  actions: GrazrCreditRowActions
+}): React.JSX.Element {
+  return (
+    <>
+      {api.apiModeOn && (
+        <DropdownMenuItem
+          disabled={disabled || !api.usable || api.member.active}
+          onSelect={() => actions.onUseOrganization(api.member)}
+        >
+          {translate('grazr.dialog.credits.apiMode.useThis', 'Use this organization')}
+        </DropdownMenuItem>
+      )}
+      {api.member.attested ? (
+        <DropdownMenuItem disabled={disabled} onSelect={() => actions.onRevokeAttest(api.member)}>
+          {grazrApiModeRevokeAction()}
+        </DropdownMenuItem>
+      ) : (
+        <DropdownMenuItem disabled={disabled} onSelect={() => actions.onAttest(api.member)}>
+          {grazrApiModeAttestAction()}
+        </DropdownMenuItem>
+      )}
+    </>
+  )
 }
 
 export function GrazrCreditOrganizationRow({
   organization,
   keyHosts,
   canSendKeys,
+  api,
   actionsDisabled,
   actions
 }: {
@@ -47,6 +100,7 @@ export function GrazrCreditOrganizationRow({
   /** The hosts that can hold a key, to show which of them has this organization's. */
   keyHosts: readonly GrazrPoolHostView[]
   canSendKeys: boolean
+  api: GrazrCreditApiRow | null
   actionsDisabled: boolean
   actions: GrazrCreditRowActions
 }): React.JSX.Element {
@@ -70,6 +124,16 @@ export function GrazrCreditOrganizationRow({
             </span>
           )}
         </div>
+        {api?.member.active && (
+          <Badge variant="outline">
+            {translate('grazr.dialog.credits.apiMode.activeMarker', 'Active')}
+          </Badge>
+        )}
+        {api?.apiModeOn && api.isNext && (
+          <Badge variant="secondary">
+            {translate('grazr.dialog.credits.apiMode.nextMarker', 'Next')}
+          </Badge>
+        )}
         <Badge variant={grazrCreditStateBadgeVariant(organization.state)}>
           {grazrCreditStateLabel(organization)}
         </Badge>
@@ -113,6 +177,9 @@ export function GrazrCreditOrganizationRow({
               >
                 {translate('grazr.dialog.credits.markNotEmpty', 'Mark as not empty')}
               </DropdownMenuItem>
+            )}
+            {api !== null && (
+              <ApiMenuItems api={api} disabled={actionsDisabled} actions={actions} />
             )}
             <DropdownMenuItem onSelect={actions.onOpenBilling}>
               {translate('grazr.dialog.credits.openBilling', 'Open Console billing')}
@@ -182,6 +249,7 @@ export function GrazrCreditOrganizationRow({
                 when: formatCreditAge(organization.reconciledAgeMs)
               })}
         </span>
+        {api?.leftOut && <span className="text-status-warning-text">{grazrApiModeLeftOut()}</span>}
         {organization.figuresDiffer && (
           <span className="text-status-warning-text">
             {translate('grazr.dialog.credits.figuresDiffer', 'figures differ between hosts')}

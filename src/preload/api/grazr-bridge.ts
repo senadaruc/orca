@@ -1,6 +1,7 @@
 import { ipcRenderer } from 'electron'
 import type { PreloadApi } from '../api-types'
 import type {
+  GrazrApiModeRequest,
   GrazrPoolAddRequest,
   GrazrPoolRemoveRequest,
   GrazrPoolSendKeysRequest,
@@ -39,6 +40,7 @@ export const grazrApi = {
     ipcRenderer.invoke('grazr:pool:sendKeys', request),
   // The one call that carries an API key to main; nothing on this side keeps it.
   poolAdd: (request: GrazrPoolAddRequest) => ipcRenderer.invoke('grazr:pool:add', request),
+  poolApiMode: (request: GrazrApiModeRequest) => ipcRenderer.invoke('grazr:pool:apiMode', request),
   poolCliInstall: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:pool:cliInstall', { host }),
   onSyncStateChanged: (callback: (snapshot: GrazrSyncSnapshot) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: GrazrSyncSnapshot): void =>

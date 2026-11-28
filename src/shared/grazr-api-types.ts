@@ -5,7 +5,11 @@ import type {
   GrazrPoolSharedField
 } from './grazr-pool-fields'
 import type { GrazrPoolView } from './grazr-pool-view'
-import type { GrazrPoolState, GrazrStatusReport } from './grazr-status-report'
+import type {
+  GrazrApiModeOnExhausted,
+  GrazrPoolState,
+  GrazrStatusReport
+} from './grazr-status-report'
 import type { GrazrSyncSnapshot } from './grazr-sync-types'
 
 export type GrazrHostOutcome =
@@ -89,7 +93,7 @@ export type GrazrPoolSendKeysRequest = {
   store?: GrazrPoolKeyStore
 }
 
-/** engine-too-old: the host's engine predates the pool. keychain-locked: the keychain would not
+/** engine-too-old: the host's engine predates the pool, or the verb asked of it. keychain-locked: the keychain would not
  *  take the key (usual over ssh), so the file store is the way. no-keychain: --store keychain on a
  *  host without one. not-sent: the source exported nothing, so this target got nothing. */
 export type GrazrPoolTransferFailureReason =
@@ -149,6 +153,25 @@ export type GrazrPoolAddResult =
   | { ok: true; label: string; state: GrazrPoolState }
   | GrazrPoolTransferFailure
 
+/** API mode on one host: interactive sessions on the pool's keys. on and off are `api-mode`;
+ *  use, next and attest are `org use`, `org next` and `org set LABEL attested`, by that host's label. */
+export type GrazrApiModeRequest =
+  | {
+      op: 'on'
+      host: GrazrHostRef
+      onExhausted: GrazrApiModeOnExhausted
+      allowUnattested: boolean
+    }
+  | { op: 'off'; host: GrazrHostRef }
+  | { op: 'use'; host: GrazrHostRef; label: string }
+  | { op: 'next'; host: GrazrHostRef }
+  | { op: 'attest'; host: GrazrHostRef; label: string; attested: boolean }
+
+/** lines: what the engine said it did; warnings: what it said to look at. */
+export type GrazrApiModeResult =
+  | { ok: true; lines: string[]; warnings: string[] }
+  | GrazrPoolTransferFailure
+
 /** The API credit pool across every host, kept by the main process. */
 export type GrazrPoolApi = {
   poolGet(): Promise<GrazrPoolView>
@@ -156,6 +179,7 @@ export type GrazrPoolApi = {
   poolRemove(request: GrazrPoolRemoveRequest): Promise<GrazrPoolHostActionResult[]>
   poolSendKeys(request: GrazrPoolSendKeysRequest): Promise<GrazrPoolSendKeysResult>
   poolAdd(request: GrazrPoolAddRequest): Promise<GrazrPoolAddResult>
+  poolApiMode(request: GrazrApiModeRequest): Promise<GrazrApiModeResult>
   /** Installs the `grazr` command on that host, for `grazr run`. */
   poolCliInstall(host: GrazrHostRef): Promise<GrazrActionResult>
 }

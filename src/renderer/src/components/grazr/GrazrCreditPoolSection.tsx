@@ -2,10 +2,16 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import type { GrazrHostRef } from '../../../../shared/grazr-host'
-import type { GrazrPoolOrganizationView } from '../../../../shared/grazr-pool-view'
+import {
+  isGrazrPoolHost,
+  type GrazrPoolOrganizationHost,
+  type GrazrPoolOrganizationView
+} from '../../../../shared/grazr-pool-view'
 import type { GrazrStatusReport } from '../../../../shared/grazr-status-report'
 import { GRAZR_DIALOG_POLL_MS } from './grazr-dialog-poll'
 import { GRAZR_CONSOLE_BILLING_URL } from './grazr-credit-format'
+import { GrazrApiModeAttestDialog } from './GrazrApiModeAttestDialog'
+import { GrazrApiModeOnDialog } from './GrazrApiModeOnDialog'
 import { GrazrCreditAddDialog } from './GrazrCreditAddDialog'
 import { GrazrCreditEditDialog } from './GrazrCreditEditDialog'
 import { GrazrCreditPoolPanel, GRAZR_RUN_COMMAND } from './GrazrCreditPoolPanel'
@@ -15,6 +21,7 @@ import { GrazrCreditSendKeysDialog } from './GrazrCreditSendKeysDialog'
 import { useGrazrCreditPool } from './use-grazr-credit-pool'
 
 type OpenDialog = { kind: 'remaining' | 'edit' | 'send' | 'remove'; organizationKey: string }
+type ApiDialog = { kind: 'on' } | { kind: 'attest'; member: GrazrPoolOrganizationHost }
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -39,6 +46,9 @@ export function GrazrCreditPoolSection({
   const pool = useGrazrCreditPool(GRAZR_DIALOG_POLL_MS)
   const [open, setOpen] = useState<OpenDialog | null>(null)
   const [adding, setAdding] = useState(false)
+  const [apiDialog, setApiDialog] = useState<ApiDialog | null>(null)
+  const apiHost = pool.view?.hosts.find((h) => isGrazrPoolHost(h, host)) ?? null
+  const apiTarget = apiHost?.host ?? host
   const organization =
     open === null
       ? null
@@ -64,6 +74,7 @@ export function GrazrCreditPoolSection({
     <>
       <GrazrCreditPoolPanel
         view={pool.view}
+        apiHost={host}
         loading={pool.loading}
         loadError={pool.loadError}
         busy={pool.busy}
@@ -81,9 +92,54 @@ export function GrazrCreditPoolSection({
           onSendKeys: show('send'),
           onMarkNotEmpty: (target) => void markNotEmpty(target),
           onRemove: show('remove'),
-          onOpenBilling: openBilling
+          onOpenBilling: openBilling,
+          onTurnOn: () => setApiDialog({ kind: 'on' }),
+          onTurnOff: () => void pool.changeApiMode({ op: 'off', host: apiTarget }),
+          onNext: () => void pool.changeApiMode({ op: 'next', host: apiTarget }),
+          onUseOrganization: (member) =>
+            void pool.changeApiMode({ op: 'use', host: member.host, label: member.label }),
+          onAttest: (member) => setApiDialog({ kind: 'attest', member }),
+          onRevokeAttest: (member) =>
+            void pool.changeApiMode({
+              op: 'attest',
+              host: member.host,
+              label: member.label,
+              attested: false
+            })
         }}
       />
+      {apiDialog?.kind === 'on' && (
+        <GrazrApiModeOnDialog
+          hostLabel={apiHost?.hostLabel ?? hostLabel}
+          skippedLabels={apiHost?.apiMode?.skipped_unattested.map((entry) => entry.label) ?? []}
+          busy={pool.busy}
+          onTurnOn={(onExhausted) =>
+            pool.changeApiMode({
+              op: 'on',
+              host: apiTarget,
+              onExhausted,
+              allowUnattested: false
+            })
+          }
+          onClose={() => setApiDialog(null)}
+        />
+      )}
+      {apiDialog?.kind === 'attest' && (
+        <GrazrApiModeAttestDialog
+          label={apiDialog.member.label}
+          busy={pool.busy}
+          onConfirm={() =>
+            pool.changeApiMode({
+              op: 'attest',
+              host: apiDialog.member.host,
+              label: apiDialog.member.label,
+              attested: true
+            })
+          }
+          onOpenBilling={openBilling}
+          onClose={() => setApiDialog(null)}
+        />
+      )}
       {adding && (
         <GrazrCreditAddDialog
           host={host}

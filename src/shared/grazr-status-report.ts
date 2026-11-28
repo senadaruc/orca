@@ -101,8 +101,26 @@ const PoolOrganizationSchema = z.object({
   updated_at: time,
   settings_updated_at: time,
   auto_reload_attested_at: time,
+  // The organization API mode has interactive sessions on; false on an engine from before API mode.
+  active: z.boolean().catch(false),
   // Opaque here: main checks it strictly before any of it reaches another host.
   merge: z.record(z.string(), z.unknown()).nullable().catch(null)
+})
+
+const PoolOrganizationNameSchema = z.object({ id: z.string(), label: z.string() })
+
+// API mode: interactive sessions on the pool's keys. Each host has its own.
+const ApiModeSchema = z.object({
+  enabled: z.boolean().catch(false),
+  since: time,
+  active: PoolOrganizationNameSchema.nullable().catch(null),
+  next: PoolOrganizationNameSchema.nullable().catch(null),
+  on_exhausted: z.enum(['subscription', 'stop']).catch('subscription'),
+  entered_by: z.enum(['user', 'auto']).nullable().catch(null),
+  allow_unattested: z.boolean().catch(false),
+  skipped_unattested: listOf(PoolOrganizationNameSchema),
+  helper_installed: z.boolean().catch(false),
+  paused_subscription_rotation: z.boolean().catch(false)
 })
 
 // Null when the engine has no organization, and on an engine from before the pool.
@@ -112,7 +130,9 @@ const PoolSchema = z.object({
   total_grant_usd: usd,
   total_remaining_usd: usd,
   usable_here_usd: usd,
-  organizations: listOf(PoolOrganizationSchema)
+  organizations: listOf(PoolOrganizationSchema),
+  // Null on an engine from before API mode (0.4.7+fork.23).
+  api_mode: ApiModeSchema.nullable().catch(null)
 })
 
 const ReportSchema = z.object({
@@ -157,6 +177,8 @@ const ReportSchema = z.object({
 export type GrazrStatusReport = z.infer<typeof ReportSchema>
 export type GrazrPool = z.infer<typeof PoolSchema>
 export type GrazrPoolOrganization = z.infer<typeof PoolOrganizationSchema>
+export type GrazrApiMode = z.infer<typeof ApiModeSchema>
+export type GrazrApiModeOnExhausted = GrazrApiMode['on_exhausted']
 export type GrazrStatusAccount = z.infer<typeof AccountSchema>
 export type GrazrSnapshotEntry = z.infer<typeof SnapshotEntrySchema>
 export type GrazrPlan = z.infer<typeof PlanSchema>

@@ -143,7 +143,13 @@ describe('parseGrazrStatusReport', () => {
 
   it('reads the credit pool exactly as the engine reports it, ignoring fields it does not know', () => {
     const report = parseGrazrStatusReport(JSON.stringify(ENGINE_POOL_REPORT))
-    expect(report?.pool).toEqual(ENGINE_POOL_REPORT.pool)
+    // A fork.19 engine predates API mode: no organization is active and there is no api_mode.
+    const expected = {
+      ...ENGINE_POOL_REPORT.pool,
+      organizations: ENGINE_POOL_REPORT.pool.organizations.map((o) => ({ ...o, active: false })),
+      api_mode: null
+    }
+    expect(report?.pool).toEqual(expected)
     const [home, work] = ENGINE_POOL_REPORT.pool.organizations
     const withExtras = {
       pool: {
@@ -152,9 +158,38 @@ describe('parseGrazrStatusReport', () => {
         organizations: [{ ...home, future_field: 'x' }, work]
       }
     }
-    expect(parseGrazrStatusReport(JSON.stringify(withExtras))?.pool).toEqual(
-      ENGINE_POOL_REPORT.pool
+    expect(parseGrazrStatusReport(JSON.stringify(withExtras))?.pool).toEqual(expected)
+  })
+
+  it('reads API mode and the active organization of a fork.23 engine', () => {
+    const [home, work] = ENGINE_POOL_REPORT.pool.organizations
+    // pool.api_mode as the engine's own test_the_shape_of_pool_api_mode pins it.
+    const apiMode = {
+      enabled: true,
+      since: '2026-11-28T08:00:00+00:00',
+      active: { id: home.id, label: 'home' },
+      next: { id: work.id, label: 'work' },
+      on_exhausted: 'stop',
+      entered_by: 'user',
+      allow_unattested: false,
+      skipped_unattested: [{ id: work.id, label: 'work' }],
+      helper_installed: true,
+      paused_subscription_rotation: true
+    }
+    const report = parseGrazrStatusReport(
+      JSON.stringify({
+        pool: {
+          ...ENGINE_POOL_REPORT.pool,
+          organizations: [
+            { ...home, active: true },
+            { ...work, active: false }
+          ],
+          api_mode: apiMode
+        }
+      })
     )
+    expect(report?.pool?.api_mode).toEqual(apiMode)
+    expect(report?.pool?.organizations.map((o) => o.active)).toEqual([true, false])
   })
 
   it("reads Claude Code's unused-reset note per account, null when the engine sends none", () => {

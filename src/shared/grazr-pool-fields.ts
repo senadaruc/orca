@@ -78,3 +78,28 @@ export const GrazrPoolAddRequestSchema = z
     key: GrazrPoolApiKeySchema
   })
   .strict()
+
+/** One API mode change on one host. */
+export const GrazrApiModeRequestSchema = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('on'),
+      host: GrazrHostRefSchema,
+      onExhausted: z.enum(['subscription', 'stop']),
+      allowUnattested: z.boolean()
+    })
+    .strict(),
+  z.object({ op: z.literal('off'), host: GrazrHostRefSchema }).strict(),
+  z
+    .object({ op: z.literal('use'), host: GrazrHostRefSchema, label: GrazrPoolLabelSchema })
+    .strict(),
+  z.object({ op: z.literal('next'), host: GrazrHostRefSchema }).strict(),
+  z
+    .object({
+      op: z.literal('attest'),
+      host: GrazrHostRefSchema,
+      label: GrazrPoolLabelSchema,
+      attested: z.boolean()
+    })
+    .strict()
+])

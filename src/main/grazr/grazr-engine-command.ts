@@ -1,4 +1,5 @@
 import type { GrazrPoolKeyStore, GrazrPoolSetting } from '../../shared/grazr-pool-fields'
+import type { GrazrApiModeOnExhausted } from '../../shared/grazr-status-report'
 import { quotePosixShell } from '../../shared/shell/launch/shell-argument-quoting'
 
 // A literal $HOME, expanded by the remote shell inside double quotes; zsh does not expand a bare ~ in an assignment.
@@ -15,6 +16,7 @@ export type GrazrVerb =
   | 'uninstall'
   | 'notices-drain'
   | 'org'
+  | 'api-mode'
   | 'cli-install'
 
 /** The `org` subcommands Orca runs. `org export` is not one: its stdout holds the keys, so it runs
@@ -29,6 +31,9 @@ export type GrazrOrgCommand =
       attested: boolean
     }
   | ({ op: 'set'; label: string } & GrazrPoolSetting)
+  | { op: 'attest'; label: string; attested: boolean }
+  | { op: 'use'; label: string }
+  | { op: 'next' }
   | { op: 'remove'; label: string }
   | { op: 'import'; store: GrazrPoolKeyStore | null }
   | { op: 'merge' }
@@ -51,6 +56,12 @@ export function grazrOrgArgs(command: GrazrOrgCommand): string[] {
       ]
     case 'set':
       return ['set', command.label, command.field, command.value]
+    case 'attest':
+      return ['set', command.label, 'attested', command.attested ? 'yes' : 'no']
+    case 'use':
+      return ['use', command.label]
+    case 'next':
+      return ['next']
     case 'remove':
       return ['remove', command.label]
     case 'import':
@@ -58,6 +69,22 @@ export function grazrOrgArgs(command: GrazrOrgCommand): string[] {
     case 'merge':
       return ['merge', '--stdin', '--json']
   }
+}
+
+export type GrazrApiModeCommand =
+  | { op: 'on'; onExhausted: GrazrApiModeOnExhausted; allowUnattested: boolean }
+  | { op: 'off' }
+
+export function grazrApiModeArgs(command: GrazrApiModeCommand): string[] {
+  return command.op === 'off'
+    ? ['off', '--json']
+    : [
+        'on',
+        '--on-exhausted',
+        command.onExhausted,
+        ...(command.allowUnattested ? ['--allow-unattested'] : []),
+        '--json'
+      ]
 }
 
 export function grazrOrgExportArgs(labels: readonly string[] | 'all'): string[] {

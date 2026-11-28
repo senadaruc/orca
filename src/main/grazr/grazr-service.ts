@@ -48,6 +48,8 @@ const VERB_TIMEOUT_MS: Record<GrazrVerb, number> = {
   uninstall: 20_000,
   'notices-drain': 10_000,
   org: 20_000,
+  // Writes Claude's settings.json, and lists the pool before and after.
+  'api-mode': 20_000,
   'cli-install': 10_000
 }
 const DEPLOY_TIMEOUT_MS = 60_000
@@ -145,6 +147,10 @@ export function createGrazrService(deps: GrazrServiceDeps): GrazrService {
       const remote = target.kind === 'ssh'
       const value = await task({
         label: labelOf(resolved),
+        run: (verb, args, timeoutMs) =>
+          target.kind === 'local'
+            ? deps.runner.runLocal(verb, args, timeoutMs)
+            : deps.runner.runSsh(target.connection, verb, args, timeoutMs),
         withInput: (verb, args, input, timeoutMs) =>
           deps.runner.runWithInput(target, verb, args, input, timeoutMs),
         exportKeys: (labels, timeoutMs) => deps.runner.exportKeys(target, labels, timeoutMs),
