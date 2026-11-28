@@ -11,13 +11,12 @@ import {
   structuredAgentSessionCreateFingerprint
 } from '../../../shared/agent-session/lifecycle/structured-agent-session-mutation'
 import { createStructuredAgentSessionId } from '../../../shared/agent-session/structured-agent-session-create'
-import { LOCAL_EXECUTION_HOST_ID, normalizeExecutionHostId } from '../../../shared/execution-host'
 import { isWslUncPath } from '../../../shared/wsl-paths'
 import { AGENT_CHAT_PERMISSION_MODE_OPTION_ID } from '../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import {
-  exportClaudeHandoverTranscript,
   importClaudeHandoverTranscript,
-  removeImportedClaudeTranscript
+  removeImportedClaudeTranscript,
+  rewriteReceivedClaudeTranscript
 } from '../../claude/claude-handover-transcript-files'
 import { ClaudeHandoverTranscriptError } from '../../claude/claude-handover-transcript'
 import {
@@ -32,16 +31,24 @@ import {
 import type { PluginHostServices } from './plugin-host-method-bindings'
 import { PluginHostCallError } from './plugin-host-call-scope'
 import {
-  listRow,
-  sessionRpc,
-  workspaceFacts,
-  type PluginAgentSessionCatalog
-} from './plugin-host-session-method-bindings'
+  catalog,
+  isLocalHost,
+  localExportSubject,
+  serverExportSubject,
+  transferDirectory
+} from './plugin-host-session-export-subjects'
 import {
+  hostEffect,
   listPluginWorkspaces,
-  runtimeEffect,
-  workspaceSelector
+  type PluginRuntimeRpc
 } from './plugin-host-workspace-method-bindings'
+import {
+  hostRpc,
+  pluginServerSessionId,
+  routePluginSession,
+  routePluginWorkspace
+} from './plugin-host-server-routing'
+import { discardServerTranscript, uploadServerTranscript } from './plugin-host-server-transcripts'
 
 const api = PLUGIN_HOST_API
 
@@ -56,75 +63,12 @@ const createSupportAnswer = z.object({
  * The permission mode a resumed handover starts in: the receiver's own default for new chats,
  * and Ask when that default leaves the mode to Claude, which could take it from the session.
  */
-async function receiverPermissionMode(
-  services: PluginHostServices,
-  worktree: string
-): Promise<string> {
+async function receiverPermissionMode(call: PluginRuntimeRpc, worktree: string): Promise<string> {
   const support = createSupportAnswer.safeParse(
-    await sessionRpc(services)('agentSession.createSupport', { worktree, agent: 'claude' }).catch(
-      () => null
-    )
+    await call('agentSession.createSupport', { worktree, agent: 'claude' }).catch(() => null)
   )
   const seeded = support.data?.seedOptions?.[AGENT_CHAT_PERMISSION_MODE_OPTION_ID]
   return seeded && seeded !== 'own' ? seeded : 'ask'
-}
-
-function catalog(services: PluginHostServices): PluginAgentSessionCatalog {
-  if (!services.agentSessions) {
-    throw new PluginHostCallError('unavailable', 'this Orca host keeps no agent chats')
-  }
-  return services.agentSessions
-}
-
-function transferDirectory(ctx: PluginHostMethodContext): string {
-  if (!ctx.services.sessionTransferDirectory) {
-    throw new PluginHostCallError('unavailable', 'this Orca host cannot transfer agent chats')
-  }
-  return ctx.services.sessionTransferDirectory(ctx.pluginId)
-}
-
-function isLocalHost(hostId: string | null | undefined): boolean {
-  return (
-    (hostId ? normalizeExecutionHostId(hostId) : LOCAL_EXECUTION_HOST_ID) ===
-    LOCAL_EXECUTION_HOST_ID
-  )
-}
-
-async function exportedTranscript(
-  ctx: PluginHostMethodContext,
-  source: NonNullable<Awaited<ReturnType<PluginAgentSessionCatalog['transferSource']>>>
-) {
-  const { row } = source
-  if (row.agent !== 'claude') {
-    return { transcript: null, transcriptUnavailable: 'not_claude' as const }
-  }
-  // Why: only this machine's transcripts are readable here; SSH and WSL ones live elsewhere.
-  if (!isLocalHost(row.executionHostId) || row.wslDistro !== null) {
-    return { transcript: null, transcriptUnavailable: 'remote_host' as const }
-  }
-  if (!source.providerSessionId || !source.accountHomePath) {
-    return { transcript: null, transcriptUnavailable: 'not_found' as const }
-  }
-  const exported = await exportClaudeHandoverTranscript({
-    accountHomePath: source.accountHomePath,
-    providerSessionId: source.providerSessionId,
-    ...(row.launchDirectory ? { launchDirectory: row.launchDirectory } : {}),
-    transferDirectory: transferDirectory(ctx),
-    maxBytes: PLUGIN_SESSION_TRANSCRIPT_MAX_BYTES,
-    ...(ctx.scope.signal ? { signal: ctx.scope.signal } : {})
-  })
-  if (!exported.ok) {
-    return { transcript: null, transcriptUnavailable: exported.reason }
-  }
-  return {
-    transcript: {
-      path: exported.path,
-      bytes: exported.bytes,
-      sourceSessionId: source.providerSessionId,
-      sourceCwd: exported.sourceCwd
-    },
-    ...(exported.version ? { claudeCodeVersion: exported.version } : {})
-  }
 }
 
 /** The workspace `workspace.list` names by `workspaceId`, with whether this machine runs it. */
@@ -150,22 +94,70 @@ function transferFailure(error: unknown): never {
   throw error
 }
 
+/**
+ * Writes a received transcript where Claude resumes it for `target`: on this machine under its
+ * Claude account home, or on the paired server that owns the workspace under that server's.
+ * Either way the host derives the destination; `discard` removes it again.
+ */
+async function importTranscript(
+  ctx: PluginHostMethodContext,
+  params: { transcriptPath: string; sourceSessionId: string; sourceCwd: string },
+  target: Awaited<ReturnType<typeof targetWorkspace>>,
+  routed: ReturnType<typeof routePluginWorkspace>
+): Promise<{ providerSessionId: string; discard: () => Promise<void> }> {
+  const received = {
+    transferDirectory: transferDirectory(ctx),
+    transcriptPath: params.transcriptPath,
+    sourceSessionId: params.sourceSessionId,
+    sourceCwd: params.sourceCwd,
+    cwd: target.path,
+    maxBytes: PLUGIN_SESSION_TRANSCRIPT_MAX_BYTES
+  }
+  if (routed.route.kind === 'local') {
+    if (!target.local) {
+      throw new PluginHostCallError(
+        'unavailable',
+        'remote_target: this workspace runs on a host that keeps no transcript Orca can write (WSL or an unmanaged SSH target); open a fresh chat with the brief instead'
+      )
+    }
+    const accountHomePath = await catalog(ctx.services).claudeAccountHome()
+    ctx.scope.assertActive()
+    const imported = await importClaudeHandoverTranscript({ ...received, accountHomePath }).catch(
+      transferFailure
+    )
+    return {
+      providerSessionId: imported.providerSessionId,
+      discard: () => removeImportedClaudeTranscript(imported.path)
+    }
+  }
+  const { providerSessionId, text } =
+    await rewriteReceivedClaudeTranscript(received).catch(transferFailure)
+  const call = hostRpc(ctx.services, routed.route)
+  const upload = { call, worktree: routed.selector, providerSessionId }
+  ctx.scope.assertActive()
+  await uploadServerTranscript({
+    ...upload,
+    text,
+    ...(ctx.scope.signal ? { signal: ctx.scope.signal } : {})
+  })
+  return { providerSessionId, discard: () => discardServerTranscript(upload) }
+}
+
 export const PLUGIN_SESSION_TRANSFER_HANDLERS = {
   'sessions.exportBundle': bind(api['sessions.exportBundle'], async (params, ctx) => {
-    const sessions = catalog(ctx.services)
-    const source = await sessions.transferSource(params.sessionId)
-    if (!source) {
-      throw new PluginHostCallError('invalid_params', `session_not_found: ${params.sessionId}`)
-    }
+    const routed = routePluginSession(params.sessionId)
+    const subject =
+      routed.route.kind === 'server'
+        ? await serverExportSubject(ctx, routed.route, routed.sessionId, params.sessionId)
+        : await localExportSubject(ctx, params.sessionId)
     ctx.scope.assertActive()
-    const [brief, facts, transcript] = await Promise.all([
-      sessions.brief(params.sessionId),
-      workspaceFacts(ctx.services),
+    const [brief, row, transcript] = await Promise.all([
+      subject.brief(),
+      subject.row(),
       params.includeTranscript
-        ? exportedTranscript(ctx, source)
+        ? subject.transcript()
         : { transcript: null, transcriptUnavailable: 'not_requested' as const }
     ])
-    const row = listRow(source.row, facts)
     return {
       brief: brief.slice(0, PLUGIN_SESSION_BRIEF_MAX_CHARS),
       session: {
@@ -190,42 +182,31 @@ export const PLUGIN_SESSION_TRANSFER_HANDLERS = {
   })),
   'sessions.importAndOpen': bind(api['sessions.importAndOpen'], async (params, ctx) => {
     const target = await targetWorkspace(ctx.services, params.workspaceId)
-    let imported: { providerSessionId: string; path: string } | null = null
-    if (params.transcriptPath) {
-      if (!target.local) {
-        throw new PluginHostCallError(
-          'unavailable',
-          'remote_target: a transcript imports into a workspace on this machine only; open a fresh chat with the brief instead'
+    const routed = routePluginWorkspace(params.workspaceId)
+    const call = hostRpc(ctx.services, routed.route)
+    const imported = params.transcriptPath
+      ? await importTranscript(
+          ctx,
+          {
+            transcriptPath: params.transcriptPath,
+            // The schema requires both alongside a transcript.
+            sourceSessionId: params.sourceSessionId ?? '',
+            sourceCwd: params.sourceCwd ?? ''
+          },
+          target,
+          routed
         )
-      }
-      const accountHomePath = await catalog(ctx.services).claudeAccountHome()
-      ctx.scope.assertActive()
-      imported = await importClaudeHandoverTranscript({
-        transferDirectory: transferDirectory(ctx),
-        transcriptPath: params.transcriptPath,
-        // The schema requires both alongside a transcript.
-        sourceSessionId: params.sourceSessionId ?? '',
-        sourceCwd: params.sourceCwd ?? '',
-        accountHomePath,
-        cwd: target.path,
-        maxBytes: PLUGIN_SESSION_TRANSCRIPT_MAX_BYTES
-      }).catch(transferFailure)
-    }
+      : null
     const agent = imported ? 'claude' : (params.agent ?? 'claude')
     const sessionId = createStructuredAgentSessionId(agent, randomUUID)
-    const worktree = workspaceSelector(params.workspaceId)
+    const worktree = routed.selector
     const resumeFrom = imported ? { providerSessionId: imported.providerSessionId } : undefined
     const options = imported
-      ? {
-          [AGENT_CHAT_PERMISSION_MODE_OPTION_ID]: await receiverPermissionMode(
-            ctx.services,
-            worktree
-          )
-        }
+      ? { [AGENT_CHAT_PERMISSION_MODE_OPTION_ID]: await receiverPermissionMode(call, worktree) }
       : undefined
     // A throw past this point may follow a created chat, so only a refusal removes the import.
     const created = createAnswer.parse(
-      await runtimeEffect(ctx, 'agentSession.create', {
+      await hostEffect(ctx, call, 'agentSession.create', {
         envelope: {
           sessionId,
           clientOperationId: createStructuredAgentSessionOperationId(randomUUID),
@@ -245,14 +226,18 @@ export const PLUGIN_SESSION_TRANSFER_HANDLERS = {
       })
     )
     if (!created.ok) {
-      if (imported) {
-        await removeImportedClaudeTranscript(imported.path)
-      }
+      await imported
+        ?.discard()
+        .catch((error: unknown) =>
+          ctx.scope.log?.(
+            `sessions.importAndOpen: could not remove the refused transcript: ${error instanceof Error ? error.message : String(error)}`
+          )
+        )
       throw sessionRefusal(created.refusal)
     }
     const opened = created.value.sessionId
     if (params.title) {
-      await runtimeEffect(ctx, 'agentSession.rename', {
+      await hostEffect(ctx, call, 'agentSession.rename', {
         sessionId: opened,
         name: params.title
       }).catch((error: unknown) =>
@@ -270,7 +255,10 @@ export const PLUGIN_SESSION_TRANSFER_HANDLERS = {
           )
         : false
     return {
-      sessionId: opened,
+      sessionId:
+        routed.route.kind === 'server'
+          ? pluginServerSessionId(routed.route.environmentId, opened)
+          : opened,
       resumed: imported !== null,
       draftPlaced,
       ...(draftPlaced || !params.brief ? {} : { brief: params.brief })

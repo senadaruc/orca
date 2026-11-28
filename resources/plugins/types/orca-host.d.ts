@@ -208,10 +208,10 @@ declare module 'orca/host' {
       result: { steps: { subcommand: string; exitCode: number | null; stdout: string; stderr: string; truncated: boolean; timedOut: boolean }[]; completed: boolean }
       surfaces: "worker"
     }
-    /** Lists the agent chats this Orca's journal keeps, local and SSH, at most 500. Since host API 1.5. */
+    /** Lists the agent chats this Orca's journal keeps and those of every paired Orca server that answers within 5 seconds, newest first, at most 500. `agent.session.changed` fires for this machine's chats only. Since host API 1.5. */
     "sessions.list": {
       params: Record<string, never> | undefined
-      result: { sessions: { sessionId: string; agent: string; title: string | null; status: "working" | "attention" | "idle" | null; executionHostId: string; wslDistro: string | null; workspaceId: string; workspaceKind: "worktree" | "folder"; launchDirectory?: string; branch?: string; remoteUrl?: string; createdAt: number; updatedAt: number }[]; truncated: boolean }
+      result: { sessions: { sessionId: string; agent: string; title: string | null; status: "working" | "attention" | "idle" | null; executionHostId: string; wslDistro: string | null; workspaceId: string; workspaceKind: "worktree" | "folder"; launchDirectory?: string; branch?: string; remoteUrl?: string; createdAt: number; updatedAt: number }[]; truncated: boolean; unreachableHosts?: string[] }
       surfaces: "worker"
     }
     /** Reads a page of an agent chat's journal, 40 rows by default; `agent.session.changed` names the cursor to read after. Since host API 1.5. */
@@ -226,7 +226,7 @@ declare module 'orca/host' {
       result: { accepted: true; delivery: "sent" | "queued" }
       surfaces: "worker"
     }
-    /** Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a local Claude chat, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` (25 MiB at most). Since host API 1.5. */
+    /** Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a Claude chat on this machine or a paired Orca server, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` on this machine (25 MiB at most). Since host API 1.5. */
     "sessions.exportBundle": {
       params: { sessionId: string; includeTranscript?: boolean }
       result: { brief: string; session: { agent: string; title: string | null; executionHostId: string; launchDirectory?: string; branch?: string; remoteUrl?: string; claudeCodeVersion?: string }; transcript: { path: string; bytes: number; sourceSessionId: string; sourceCwd: string } | null; transcriptUnavailable?: "not_requested" | "not_claude" | "remote_host" | "not_found" | "too_large" | "unreadable" }
@@ -238,7 +238,7 @@ declare module 'orca/host' {
       result: { path: string }
       surfaces: "worker"
     }
-    /** Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace (a workspace on this machine only), or starts a fresh chat, and leaves the brief unsent in its composer. Since host API 1.5. */
+    /** Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace, written under the Claude account home of the host that owns it (this machine or a paired Orca server), or starts a fresh chat, and leaves the brief unsent in its composer. Since host API 1.5. */
     "sessions.importAndOpen": {
       params: { workspaceId: string; transcriptPath?: string; sourceCwd?: string; sourceSessionId?: string; brief: string; title?: string; agent?: string }
       result: { sessionId: string; resumed: boolean; draftPlaced: boolean; brief?: string }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { writeSecureFile } from '../../shared/secure-file'
 import { encodeClaudeProjectPath } from '../ai-vault/scanners/claude/claude-project-dir-encoding'
 import { resolveSessionFilePath } from '../native-chat/session-file-resolver'
@@ -20,15 +20,13 @@ export type ClaudeHandoverExport =
   | { ok: true; path: string; bytes: number; sourceCwd: string; version: string | null }
   | { ok: false; reason: 'not_found' | 'too_large' | 'unreadable' }
 
-/** A sanitised copy of a local Claude chat's transcript, written to the plugin's transfer folder. */
-export async function exportClaudeHandoverTranscript(input: {
+/** Where this host keeps a Claude chat's transcript; null when it has none. */
+export async function locateClaudeHandoverTranscript(input: {
   accountHomePath: string
   providerSessionId: string
   launchDirectory?: string
-  transferDirectory: string
-  maxBytes: number
   signal?: AbortSignal
-}): Promise<ClaudeHandoverExport> {
+}): Promise<{ ok: true; path: string } | { ok: false; reason: 'not_found' | 'unreadable' }> {
   let source: string | null
   try {
     source = await resolveSessionFilePath(
@@ -44,18 +42,44 @@ export async function exportClaudeHandoverTranscript(input: {
   } catch {
     return { ok: false, reason: 'unreadable' }
   }
-  if (!source) {
-    return { ok: false, reason: 'not_found' }
+  return source ? { ok: true, path: source } : { ok: false, reason: 'not_found' }
+}
+
+/** The most raw transcript an export reads before sanitising: the dropped lines are small. */
+export function claudeHandoverRawReadLimit(maxBytes: number): number {
+  return maxBytes + RAW_READ_SLACK_BYTES
+}
+
+/** A sanitised copy of a local Claude chat's transcript, written to the plugin's transfer folder. */
+export async function exportClaudeHandoverTranscript(input: {
+  accountHomePath: string
+  providerSessionId: string
+  launchDirectory?: string
+  transferDirectory: string
+  maxBytes: number
+  signal?: AbortSignal
+}): Promise<ClaudeHandoverExport> {
+  const located = await locateClaudeHandoverTranscript(input)
+  if (!located.ok) {
+    return located
   }
   let raw: string
   try {
-    if ((await stat(source)).size > input.maxBytes + RAW_READ_SLACK_BYTES) {
+    if ((await stat(located.path)).size > claudeHandoverRawReadLimit(input.maxBytes)) {
       return { ok: false, reason: 'too_large' }
     }
-    raw = await readFile(source, 'utf8')
+    raw = await readFile(located.path, 'utf8')
   } catch {
     return { ok: false, reason: 'unreadable' }
   }
+  return finishClaudeHandoverExport(raw, input)
+}
+
+/** Sanitises a raw transcript read on whichever host keeps it, into the plugin's transfer folder. */
+export async function finishClaudeHandoverExport(
+  raw: string,
+  input: { launchDirectory?: string; transferDirectory: string; maxBytes: number }
+): Promise<ClaudeHandoverExport> {
   const sanitized = sanitizeClaudeHandoverTranscript(raw)
   const sourceCwd = sanitized.cwd ?? input.launchDirectory
   if (!sanitized.text || !sourceCwd) {
@@ -70,18 +94,35 @@ export async function exportClaudeHandoverTranscript(input: {
 }
 
 /**
- * Writes a received transcript where Claude resumes it in `cwd`: a new session id, under the
- * account home's bucket for that folder. Only the host picks the destination.
+ * Where Claude resumes a transcript in `cwd`: the account home's bucket for that folder. Joined
+ * with the path flavour of `accountHomePath`, so a host derives it in its own syntax.
  */
-export async function importClaudeHandoverTranscript(input: {
+export function claudeHandoverTranscriptDestination(
+  accountHomePath: string,
+  cwd: string,
+  providerSessionId: string
+): string {
+  const flavour = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(accountHomePath) ? win32 : posix
+  return flavour.join(
+    accountHomePath,
+    'projects',
+    encodeClaudeProjectPath(cwd),
+    `${providerSessionId}.jsonl`
+  )
+}
+
+/**
+ * A received transcript from the plugin's transfer folder, moved to `cwd` under a new session
+ * id. Only the plugin's own folder is read; the caller writes it where the host decides.
+ */
+export async function rewriteReceivedClaudeTranscript(input: {
   transferDirectory: string
   transcriptPath: string
   sourceSessionId: string
   sourceCwd: string
-  accountHomePath: string
   cwd: string
   maxBytes: number
-}): Promise<{ providerSessionId: string; path: string }> {
+}): Promise<{ providerSessionId: string; text: string }> {
   const raw = await readPluginSessionTransferFile(
     input.transferDirectory,
     input.transcriptPath,
@@ -94,11 +135,21 @@ export async function importClaudeHandoverTranscript(input: {
     sourceCwd: input.sourceCwd,
     cwd: input.cwd
   })
-  const path = join(
+  return { providerSessionId, text }
+}
+
+/**
+ * Writes a received transcript where Claude resumes it in `cwd` on this machine: a new session
+ * id, under the account home's bucket for that folder. Only the host picks the destination.
+ */
+export async function importClaudeHandoverTranscript(
+  input: Parameters<typeof rewriteReceivedClaudeTranscript>[0] & { accountHomePath: string }
+): Promise<{ providerSessionId: string; path: string }> {
+  const { providerSessionId, text } = await rewriteReceivedClaudeTranscript(input)
+  const path = claudeHandoverTranscriptDestination(
     input.accountHomePath,
-    'projects',
-    encodeClaudeProjectPath(input.cwd),
-    `${providerSessionId}.jsonl`
+    input.cwd,
+    providerSessionId
   )
   writeSecureFile(path, text)
   return { providerSessionId, path }

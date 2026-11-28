@@ -53,7 +53,8 @@ const sessionsListResult = z.object({
         title: z.string().max(TEXT_MAX).nullable(),
         /** As Orca's session list shows it; null before the chat has a message. */
         status: z.enum(['working', 'attention', 'idle']).nullable(),
-        /** `local`, `ssh:<target>`, ... */
+        /** `local`, `ssh:<target>`, or `runtime:<server>` for a paired Orca server's chat, whose
+         *  `sessionId` and `workspaceId` then carry the server too. */
         executionHostId: z.string().max(ID_MAX),
         wslDistro: z.string().max(TEXT_MAX).nullable(),
         /** The workspace the chat belongs to, as Orca records it. */
@@ -77,7 +78,9 @@ const sessionsListResult = z.object({
     )
     .max(PLUGIN_SESSION_LIST_LIMIT),
   /** More sessions exist than the list holds. */
-  truncated: z.boolean()
+  truncated: z.boolean(),
+  /** Paired servers (`runtime:<server>`) that were down or did not answer in time. */
+  unreachableHosts: z.array(z.string().max(ID_MAX)).optional()
 })
 
 const sessionsReadParams = z
@@ -142,8 +145,8 @@ const sessionsSendResult = z.object({
 
 const sessionsExportParams = z.strictObject({
   sessionId,
-  /** Also write a sanitised copy of a local Claude chat's transcript into this plugin's
-   *  transfer folder. Default false. */
+  /** Also write a sanitised copy of the Claude chat's transcript, wherever it ran, into this
+   *  plugin's transfer folder on this machine. Default false. */
   includeTranscript: z.boolean().optional()
 })
 const sessionsExportResult = z.object({
@@ -221,7 +224,7 @@ const sessionsImportResult = z.object({
 /** Worker-only reads of Orca's structured agent chats on this host; spread into the host API table. */
 export const PLUGIN_SESSION_METHODS_API = {
   'sessions.list': spec({
-    summary: `Lists the agent chats this Orca's journal keeps, local and SSH, at most ${PLUGIN_SESSION_LIST_LIMIT}.`,
+    summary: `Lists the agent chats this Orca's journal keeps and those of every paired Orca server that answers within 5 seconds, newest first, at most ${PLUGIN_SESSION_LIST_LIMIT}. \`agent.session.changed\` fires for this machine's chats only.`,
     since: 5,
     scope: 'any-workspace',
     capability: 'session:read',
@@ -252,7 +255,7 @@ export const PLUGIN_SESSION_METHODS_API = {
   }),
   'sessions.exportBundle': spec({
     summary:
-      "Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a local Claude chat, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` (25 MiB at most).",
+      "Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a Claude chat on this machine or a paired Orca server, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` on this machine (25 MiB at most).",
     since: 5,
     scope: 'any-workspace',
     capability: 'session:read',
@@ -274,7 +277,7 @@ export const PLUGIN_SESSION_METHODS_API = {
   }),
   'sessions.importAndOpen': spec({
     summary:
-      'Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace (a workspace on this machine only), or starts a fresh chat, and leaves the brief unsent in its composer.',
+      'Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace, written under the Claude account home of the host that owns it (this machine or a paired Orca server), or starts a fresh chat, and leaves the brief unsent in its composer.',
     since: 5,
     scope: 'any-workspace',
     capability: 'session:write',

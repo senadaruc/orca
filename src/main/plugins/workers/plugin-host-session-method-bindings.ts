@@ -11,15 +11,14 @@ import {
 } from '../../../shared/agent-session/agent-session-wire'
 import type { AgentJournalRenderItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentSessionWorkspaceKind } from '../../../shared/agent-session/lifecycle/agent-session-record'
-import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host'
-import { getRepoIdFromWorktreeId, worktreeIdentityKey } from '../../../shared/worktree/id'
 import { shortenedAgentJournalItem } from '../../native-chat/agent-session-wire/publication/history/agent-session-item-wire-form'
 import { oversizedHistoryItem } from '../../native-chat/agent-session-wire/publication/history/agent-session-history-page-bounds'
 import { bind, type BoundPluginHostMethod } from './plugin-host-method-bind'
 import type { PluginHostServices } from './plugin-host-method-bindings'
 import { PluginHostCallError } from './plugin-host-call-scope'
-import { pluginGitRemoteUrl } from './plugin-git-remote-url'
 import type { PluginRuntimeRpc } from './plugin-host-workspace-method-bindings'
+import { hostRpc, routePluginSession } from './plugin-host-server-routing'
+import { listRow, listServerSessions, workspaceFacts } from './plugin-host-session-rows'
 
 /** One chat record as the host's journal keeps it; never its account home or launch env. */
 export type PluginAgentSessionRecordRow = {
@@ -54,7 +53,6 @@ export type PluginAgentSessionCatalog = {
 }
 
 const api = PLUGIN_HOST_API
-const TITLE_MAX = 512
 // Room for the page fields around the items.
 const ENVELOPE_BYTES = 16 * 1024
 
@@ -82,21 +80,6 @@ const historyAnswer = z.object({
     hasNewer: z.boolean()
   })
 })
-const worktreeListAnswer = z.object({
-  worktrees: z.array(
-    z.object({ id: z.string(), branch: z.string().optional(), hostId: z.string().optional() })
-  )
-})
-const repoListAnswer = z.object({
-  repos: z.array(
-    z.object({
-      id: z.string(),
-      executionHostId: z.string().nullable().optional(),
-      connectionId: z.string().nullable().optional(),
-      gitRemoteIdentity: z.object({ remoteUrl: z.string() }).nullable().optional()
-    })
-  )
-})
 
 type SessionPage = {
   sessionId: string
@@ -122,72 +105,8 @@ function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8')
 }
 
-function branchName(branch: string | undefined): string | undefined {
-  return branch?.replace(/^refs\/heads\//, '') || undefined
-}
-
-function hostOf(hostId: string | null | undefined): string {
-  return hostId || LOCAL_EXECUTION_HOST_ID
-}
-
-/** Branches and remotes from the lists `workspace.list` reads; a failed lookup leaves them out. */
-export async function workspaceFacts(services: PluginHostServices): Promise<{
-  branch: (row: PluginAgentSessionRecordRow) => string | undefined
-  remoteUrl: (row: PluginAgentSessionRecordRow) => string | undefined
-}> {
-  const call = sessionRpc(services)
-  const [worktrees, repos] = await Promise.allSettled([
-    call('worktree.list', { limit: PLUGIN_SESSION_LIST_LIMIT }),
-    call('repo.list', {})
-  ])
-  const worktreeRows =
-    worktrees.status === 'fulfilled'
-      ? (worktreeListAnswer.safeParse(worktrees.value).data?.worktrees ?? [])
-      : []
-  const repoRows =
-    repos.status === 'fulfilled' ? (repoListAnswer.safeParse(repos.value).data?.repos ?? []) : []
-  const branches = new Map(
-    worktreeRows.map((row) => [`${hostOf(row.hostId)}\0${worktreeIdentityKey(row.id)}`, row.branch])
-  )
-  const remotes = new Map<string, string>()
-  for (const repo of repoRows) {
-    const host = repo.executionHostId ?? (repo.connectionId ? `ssh:${repo.connectionId}` : null)
-    const remote = repo.gitRemoteIdentity && pluginGitRemoteUrl(repo.gitRemoteIdentity.remoteUrl)
-    if (remote) {
-      remotes.set(`${hostOf(host)}\0${repo.id}`, remote)
-    }
-  }
-  return {
-    branch: (row) =>
-      row.workspaceKind === 'git-worktree'
-        ? branchName(
-            branches.get(`${row.executionHostId}\0${worktreeIdentityKey(row.workspaceId)}`)
-          )
-        : undefined,
-    remoteUrl: (row) =>
-      row.workspaceKind === 'git-worktree'
-        ? remotes.get(`${row.executionHostId}\0${getRepoIdFromWorktreeId(row.workspaceId)}`)
-        : undefined
-  }
-}
-
-export function listRow(
-  record: PluginAgentSessionRecordRow,
-  facts: Awaited<ReturnType<typeof workspaceFacts>>
-) {
-  const branch = facts.branch(record)
-  const remoteUrl = facts.remoteUrl(record)
-  return {
-    ...record,
-    title: record.title?.slice(0, TITLE_MAX) ?? null,
-    workspaceKind: record.workspaceKind === 'folder' ? ('folder' as const) : ('worktree' as const),
-    ...(branch ? { branch } : {}),
-    ...(remoteUrl ? { remoteUrl } : {})
-  }
-}
-
 async function readHistoryPage(
-  services: PluginHostServices,
+  call: PluginRuntimeRpc,
   signal: AbortSignal | undefined,
   request: {
     sessionId: string
@@ -197,7 +116,7 @@ async function readHistoryPage(
   }
 ): Promise<SessionPage> {
   const answer = historyAnswer.parse(
-    await sessionRpc(services)('agentSession.history', request, signal ? { signal } : {})
+    await call('agentSession.history', request, signal ? { signal } : {})
   )
   const { page } = answer
   return {
@@ -264,33 +183,42 @@ export const PLUGIN_SESSION_METHOD_HANDLERS = {
     if (!services.agentSessions) {
       throw new PluginHostCallError('unavailable', 'this Orca host keeps no agent chats')
     }
-    const [records, facts] = await Promise.all([
+    const [records, facts, servers] = await Promise.all([
       services.agentSessions.list(),
-      workspaceFacts(services)
+      workspaceFacts(sessionRpc(services)),
+      listServerSessions(services)
     ])
-    const newestFirst = [...records].sort((a, b) => b.updatedAt - a.updatedAt)
+    const rows = [...records.map((record) => listRow(record, facts)), ...servers.rows]
+    const newestFirst = rows.sort((a, b) => b.updatedAt - a.updatedAt)
     const sessions: ReturnType<typeof listRow>[] = []
     let bytes = ENVELOPE_BYTES
-    for (const record of newestFirst.slice(0, PLUGIN_SESSION_LIST_LIMIT)) {
-      const row = listRow(record, facts)
+    for (const row of newestFirst.slice(0, PLUGIN_SESSION_LIST_LIMIT)) {
       bytes += jsonBytes(row) + 1
       if (bytes > PLUGIN_SESSION_ANSWER_MAX_BYTES) {
         break
       }
       sessions.push(row)
     }
-    return { sessions, truncated: sessions.length < records.length }
+    return {
+      sessions,
+      truncated: servers.truncated || sessions.length < rows.length,
+      ...(servers.unreachableHosts.length > 0 ? { unreachableHosts: servers.unreachableHosts } : {})
+    }
   }),
   'sessions.read': bind(api['sessions.read'], async (params, { services, scope }) => {
     const direction = params.direction ?? (params.cursor ? 'after' : 'tail')
     let limit = params.limit ?? AGENT_SESSION_HISTORY_DEFAULT_LIMIT
+    const target = routePluginSession(params.sessionId)
+    const call = hostRpc(services, target.route)
     for (;;) {
-      const page = await readHistoryPage(services, scope.signal, {
-        sessionId: params.sessionId,
+      const read = await readHistoryPage(call, scope.signal, {
+        sessionId: target.sessionId,
         direction,
         ...(params.cursor ? { cursor: params.cursor } : {}),
         limit
       })
+      // The page names the chat as the plugin does, whichever host keeps it.
+      const page = { ...read, sessionId: params.sessionId }
       if (jsonBytes(page) <= PLUGIN_SESSION_ANSWER_MAX_BYTES) {
         return page
       }

@@ -41,12 +41,12 @@ Methods whose capability is `none` need no capability but still need the plugin 
 | [`editor.open`](#editoropen) | `workspace:write` | worker | yes | 1.3 | Opens a file of a workspace in an editor tab of Orca's window; desktop app only. `workspace.open` shows the workspace. |
 | [`commands.run`](#commandsrun) | `workspace:write` | worker | yes | 1.3 | Runs one of Orca's built-in actions in its window, never a plugin's replacement of it; desktop app only. |
 | [`workspace.runGitSteps`](#workspacerungitsteps) | `workspace:git` | worker | yes | 1.5 | Runs git steps in a workspace's folder on the host that owns it (this machine, WSL or a paired Orca server over SSH), in order, stopping at the first that fails. Only allowlisted subcommands and arguments run: reads, a temporary-index capture (`read-tree`, `add`, `write-tree`, `commit-tree`), `fetch` into private refs, `push` of a commit to `refs/handover/*` or `refs/heads/handover/*`, `update-ref -d` of a private ref, `restore --worktree`, and `config --get` of remote, branch and user keys. Paths stay inside the workspace, no hook runs, remote URLs come back without credentials, and a repository whose own config names an SSH command, credential helper or filter is refused. Audit-logged with the subcommands only. |
-| [`sessions.list`](#sessionslist) | `session:read` | worker | no | 1.5 | Lists the agent chats this Orca's journal keeps, local and SSH, at most 500. |
+| [`sessions.list`](#sessionslist) | `session:read` | worker | no | 1.5 | Lists the agent chats this Orca's journal keeps and those of every paired Orca server that answers within 5 seconds, newest first, at most 500. `agent.session.changed` fires for this machine's chats only. |
 | [`sessions.read`](#sessionsread) | `session:read` | worker | no | 1.5 | Reads a page of an agent chat's journal, 40 rows by default; `agent.session.changed` names the cursor to read after. |
 | [`sessions.send`](#sessionssend) | `session:write` | worker | yes | 1.5 | Sends a message to an agent chat as if typed there, queued behind a running turn; at most 32 KiB. Audit-logged without its text. |
-| [`sessions.exportBundle`](#sessionsexportbundle) | `session:read` | worker | yes | 1.5 | Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a local Claude chat, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` (25 MiB at most). |
+| [`sessions.exportBundle`](#sessionsexportbundle) | `session:read` | worker | yes | 1.5 | Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a Claude chat on this machine or a paired Orca server, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` on this machine (25 MiB at most). |
 | [`sessions.transferDirectory`](#sessionstransferdirectory) | `session:write` | worker | no | 1.5 | This plugin's folder for chat transcripts: `sessions.exportBundle` writes there, and `sessions.importAndOpen` reads only from there. |
-| [`sessions.importAndOpen`](#sessionsimportandopen) | `session:write` | worker | yes | 1.5 | Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace (a workspace on this machine only), or starts a fresh chat, and leaves the brief unsent in its composer. |
+| [`sessions.importAndOpen`](#sessionsimportandopen) | `session:write` | worker | yes | 1.5 | Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace, written under the Claude account home of the host that owns it (this machine or a paired Orca server), or starts a fresh chat, and leaves the brief unsent in its composer. |
 
 ### `workspace.readContext`
 
@@ -282,10 +282,10 @@ Runs git steps in a workspace's folder on the host that owns it (this machine, W
 
 ### `sessions.list`
 
-Lists the agent chats this Orca's journal keeps, local and SSH, at most 500.
+Lists the agent chats this Orca's journal keeps and those of every paired Orca server that answers within 5 seconds, newest first, at most 500. `agent.session.changed` fires for this machine's chats only.
 
 ```ts
-(params?: {}) => { sessions: { sessionId: string; agent: string; title: string | null; status: "working" | "attention" | "idle" | null; executionHostId: string; wslDistro: string | null; workspaceId: string; workspaceKind: "worktree" | "folder"; launchDirectory?: string; branch?: string; remoteUrl?: string; createdAt: number; updatedAt: number }[]; truncated: boolean }
+(params?: {}) => { sessions: { sessionId: string; agent: string; title: string | null; status: "working" | "attention" | "idle" | null; executionHostId: string; wslDistro: string | null; workspaceId: string; workspaceKind: "worktree" | "folder"; launchDirectory?: string; branch?: string; remoteUrl?: string; createdAt: number; updatedAt: number }[]; truncated: boolean; unreachableHosts?: string[] }
 ```
 
 ### `sessions.read`
@@ -306,7 +306,7 @@ Sends a message to an agent chat as if typed there, queued behind a running turn
 
 ### `sessions.exportBundle`
 
-Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a local Claude chat, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` (25 MiB at most).
+Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a Claude chat on this machine or a paired Orca server, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` on this machine (25 MiB at most).
 
 ```ts
 (params: { sessionId: string; includeTranscript?: boolean }) => { brief: string; session: { agent: string; title: string | null; executionHostId: string; launchDirectory?: string; branch?: string; remoteUrl?: string; claudeCodeVersion?: string }; transcript: { path: string; bytes: number; sourceSessionId: string; sourceCwd: string } | null; transcriptUnavailable?: "not_requested" | "not_claude" | "remote_host" | "not_found" | "too_large" | "unreadable" }
@@ -322,7 +322,7 @@ This plugin's folder for chat transcripts: `sessions.exportBundle` writes there,
 
 ### `sessions.importAndOpen`
 
-Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace (a workspace on this machine only), or starts a fresh chat, and leaves the brief unsent in its composer.
+Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace, written under the Claude account home of the host that owns it (this machine or a paired Orca server), or starts a fresh chat, and leaves the brief unsent in its composer.
 
 ```ts
 (params: { workspaceId: string; transcriptPath?: string; sourceCwd?: string; sourceSessionId?: string; brief: string; title?: string; agent?: string }) => { sessionId: string; resumed: boolean; draftPlaced: boolean; brief?: string }

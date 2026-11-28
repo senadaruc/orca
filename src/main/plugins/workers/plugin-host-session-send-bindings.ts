@@ -4,10 +4,9 @@ import { PLUGIN_HOST_API } from '../../../shared/plugins/workers/plugin-host-api
 import { structuredAgentSessionMessageSendMutation } from '../../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { createStructuredAgentSessionOperationId } from '../../../shared/agent-session/lifecycle/structured-agent-session-mutation'
 import { bind, type BoundPluginHostMethod } from './plugin-host-method-bind'
-import type { PluginHostServices } from './plugin-host-method-bindings'
 import { PluginHostCallError } from './plugin-host-call-scope'
-import { sessionRpc } from './plugin-host-session-method-bindings'
-import { runtimeEffect } from './plugin-host-workspace-method-bindings'
+import { hostEffect, type PluginRuntimeRpc } from './plugin-host-workspace-method-bindings'
+import { hostRpc, routePluginSession } from './plugin-host-server-routing'
 
 const api = PLUGIN_HOST_API
 
@@ -31,12 +30,12 @@ export function sessionRefusal(refusal: z.infer<typeof sessionRefusalAnswer>): P
 
 /** The chat's runtime fence as a client reads it: the newest history page carries it. */
 async function sessionFence(
-  services: PluginHostServices,
+  call: PluginRuntimeRpc,
   sessionId: string,
   signal: AbortSignal | undefined
 ): Promise<number> {
   const answer = fenceAnswer.parse(
-    await sessionRpc(services)(
+    await call(
       'agentSession.history',
       { sessionId, direction: 'tail', limit: 1 },
       signal ? { signal } : {}
@@ -50,8 +49,11 @@ async function sessionFence(
 }
 
 export const PLUGIN_SESSION_SEND_HANDLERS = {
-  'sessions.send': bind(api['sessions.send'], async ({ sessionId, text }, ctx) => {
-    const fence = await sessionFence(ctx.services, sessionId, ctx.scope.signal)
+  'sessions.send': bind(api['sessions.send'], async (params, ctx) => {
+    const { route, sessionId } = routePluginSession(params.sessionId)
+    const call = hostRpc(ctx.services, route)
+    const fence = await sessionFence(call, sessionId, ctx.scope.signal)
+    const { text } = params
     const send = structuredAgentSessionMessageSendMutation({
       sessionId,
       clientOperationId: createStructuredAgentSessionOperationId(randomUUID),
@@ -60,7 +62,7 @@ export const PLUGIN_SESSION_SEND_HANDLERS = {
       // A plugin's message waits behind a running turn as a person's would.
       delivery: 'queue-if-active'
     })
-    const answer = sendAnswer.parse(await runtimeEffect(ctx, 'agentSession.send', send))
+    const answer = sendAnswer.parse(await hostEffect(ctx, call, 'agentSession.send', send))
     if (!answer.ok) {
       throw sessionRefusal(answer.refusal)
     }

@@ -377,6 +377,13 @@ import {
   WorkItemsList as WorkItemsListOfGitlabParams
 } from './gitlab-params'
 import {
+  HandoverBrief,
+  HandoverDiscardTranscript,
+  HandoverReadTranscript,
+  HandoverSessions,
+  HandoverWriteTranscript
+} from './handover-params'
+import {
   HostedReviewCreate,
   HostedReviewCreationEligibility,
   HostedReviewForBranch
@@ -1187,6 +1194,11 @@ export const RPC_PARAMS_BY_METHOD = {
   'gitlab.updateMRState': UpdateMrState,
   'gitlab.workItemByPath': WorkItemByPath,
   'gitlab.workItemDetails': WorkItemDetailsOfGitlabParams,
+  'handover.brief': HandoverBrief,
+  'handover.discardTranscript': HandoverDiscardTranscript,
+  'handover.readTranscript': HandoverReadTranscript,
+  'handover.sessions': HandoverSessions,
+  'handover.writeTranscript': HandoverWriteTranscript,
   'host.declareClient': OrcadDeclareClientParamsSchema,
   'host.gitBash.isAvailable': null,
   'host.peerDesktops': OrcadPeerDesktopsParamsSchema,
