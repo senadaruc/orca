@@ -2,6 +2,8 @@ import { inspect } from 'node:util'
 
 const HIDDEN = '[grazr key document]'
 const KEY_SHAPE = /sk-ant-[A-Za-z0-9_-]*/g
+// A bare kind such as `sk-ant-api` or `sk-ant-api03-` names no key, so a refusal can say which kind it wants.
+const KIND_ONLY = /^sk-ant-[a-z]{2,5}(?:\d{2})?-?$/
 
 /** `org export`'s stdout: the organizations with their API keys. It lives in main memory only,
  *  goes from one engine's stdout to another's stdin, and prints as a placeholder everywhere. */
@@ -40,5 +42,5 @@ export class GrazrKeyDocument {
 
 /** Anything shaped like an Anthropic key, out of text that may reach a message or a log. */
 export function redactGrazrKeys(text: string): string {
-  return text.replace(KEY_SHAPE, '[redacted]')
+  return text.replace(KEY_SHAPE, (found) => (KIND_ONLY.test(found) ? found : '[redacted]'))
 }

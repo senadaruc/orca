@@ -13,7 +13,9 @@ import {
 import { buildGrazrPoolView } from '../../shared/grazr-pool-view'
 import { translateMain } from '../i18n/main-i18n'
 import type { GrazrPoolCoordinator } from './grazr-pool-coordinator'
-import { grazrPoolReadiness, sendGrazrPoolKeys } from './grazr-pool-key-transfer'
+import { grazrPoolReadiness } from './grazr-pool-failure'
+import { sendGrazrPoolKeys } from './grazr-pool-key-transfer'
+import { addGrazrPoolOrganization } from './grazr-pool-organization-add'
 import type { GrazrService } from './grazr-service'
 
 export type GrazrPoolApiDeps = {
@@ -128,6 +130,13 @@ export function createGrazrPoolApi(deps: GrazrPoolApiDeps): GrazrPoolApi {
     async poolSendKeys(request) {
       const result = await sendGrazrPoolKeys(deps, request)
       deps.coordinator.kick()
+      return result
+    },
+    async poolAdd(request) {
+      const result = await addGrazrPoolOrganization(deps, request)
+      if (result.ok) {
+        deps.coordinator.kick()
+      }
       return result
     },
     poolCliInstall: async (host) =>

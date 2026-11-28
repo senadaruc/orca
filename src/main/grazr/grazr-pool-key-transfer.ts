@@ -1,21 +1,24 @@
 import { z } from 'zod'
 import type {
-  GrazrHostStatus,
   GrazrPoolImportedOrganization,
   GrazrPoolSendKeysRequest,
   GrazrPoolSendKeysResult,
-  GrazrPoolTargetResult,
-  GrazrPoolTransferFailure,
-  GrazrPoolTransferFailureReason
+  GrazrPoolTargetResult
 } from '../../shared/grazr-api-types'
 import { grazrHostKey, type GrazrHostRef } from '../../shared/grazr-host'
 import { translateMain } from '../i18n/main-i18n'
 import { grazrOrgArgs } from './grazr-engine-command'
-import { grazrJsonReply, type GrazrFailure } from './grazr-engine-outcome'
+import { grazrJsonReply } from './grazr-engine-outcome'
 import type { GrazrKeyExport } from './grazr-engine-runner'
+import {
+  describeGrazrPoolError,
+  grazrPoolFailure,
+  grazrPoolReadiness,
+  grazrPoolRefusalReason,
+  grazrPoolRunFailure,
+  grazrPoolStatusOf
+} from './grazr-pool-failure'
 import { redactGrazrKeys, type GrazrKeyDocument } from './grazr-pool-key-document'
-import { supportsPool } from './grazr-engine-version'
-import type { GrazrHostRun } from './grazr-pool-engine'
 import type { GrazrService } from './grazr-service'
 
 // Moves organizations with their keys: `org export` on the source, its stdout piped in main
@@ -29,8 +32,6 @@ export type GrazrPoolKeyTransferDeps = {
 const EXPORT_TIMEOUT_MS = 30_000
 // A keychain write per organization can be slow, and a locked one waits on its refusal.
 const IMPORT_TIMEOUT_MS = 60_000
-const KEYCHAIN_REFUSED = 'The keychain would not store'
-const NO_KEYCHAIN = 'keeps no keychain'
 
 const ImportReplySchema = z.union([
   z.object({
@@ -49,86 +50,8 @@ const ImportReplySchema = z.union([
   z.object({ ok: z.literal(false), error: z.string().catch('') })
 ])
 
-const failure = (
-  reason: GrazrPoolTransferFailureReason,
-  message: string
-): GrazrPoolTransferFailure => ({ ok: false, reason, message: redactGrazrKeys(message) })
-
-function reasonOfRun(kind: GrazrFailure['kind']): GrazrPoolTransferFailureReason {
-  switch (kind) {
-    case 'timeout':
-    case 'unreachable':
-      return 'unreachable'
-    case 'not-deployed':
-      return 'not-deployed'
-    case 'missing-python':
-    case 'engine':
-    case 'exit':
-      return 'refused'
-  }
-}
-
-function runFailure(
-  run: GrazrHostRun,
-  result: Parameters<GrazrHostRun['failureOf']>[0],
-  silent: string
-): GrazrPoolTransferFailure {
-  const found = run.failureOf(result)
-  return found === null
-    ? failure('refused', silent)
-    : failure(reasonOfRun(found.kind), found.message)
-}
-
-function refusalReason(error: string): GrazrPoolTransferFailureReason {
-  if (error.includes(KEYCHAIN_REFUSED)) {
-    return 'keychain-locked'
-  }
-  return error.includes(NO_KEYCHAIN) ? 'no-keychain' : 'refused'
-}
-
-/** Null when the host runs an engine with the pool, else why it cannot take part. */
-export function grazrPoolReadiness(
-  status: GrazrHostStatus | null
-): GrazrPoolTransferFailure | null {
-  if (status === null) {
-    return failure(
-      'unreachable',
-      translateMain('grazr.main.poolHostUnread', 'Could not read the engine on this host.')
-    )
-  }
-  const { outcome } = status
-  switch (outcome.kind) {
-    case 'ok':
-      return supportsPool(outcome.report.version)
-        ? null
-        : failure(
-            'engine-too-old',
-            translateMain(
-              'grazr.main.poolEngineTooOld',
-              'The engine on {{host}} ({{version}}) is older than the credit pool. Update it first.',
-              { host: status.label, version: outcome.report.version ?? '?' }
-            )
-          )
-    case 'not-deployed':
-      return failure(
-        'not-deployed',
-        translateMain('grazr.main.notInstalled', 'Grazr is not installed on this host yet.')
-      )
-    case 'no-ssh-access':
-      return failure(
-        'no-ssh-access',
-        translateMain('grazr.main.noSshAccess', 'Connect this host over SSH first.')
-      )
-    case 'unsupported-platform':
-      return failure(
-        'unsupported-platform',
-        translateMain('grazr.main.unsupportedPlatform', 'Grazr is not available on this platform.')
-      )
-    case 'unreachable':
-    case 'engine-error':
-      return failure('unreachable', outcome.message)
-  }
-}
+const failure = grazrPoolFailure
+const runFailure = grazrPoolRunFailure
 
 const importedOf = (
   organizations: z.infer<typeof ImportReplySchema> & { ok: true }
@@ -165,24 +88,10 @@ async function importInto(
     }
     return reply.data.ok
       ? { ok: true as const, organizations: importedOf(reply.data) }
-      : failure(refusalReason(reply.data.error), reply.data.error)
+      : failure(grazrPoolRefusalReason(reply.data.error), reply.data.error)
   })
   return outcome.ran ? outcome.value : failure(outcome.reason, outcome.message)
 }
-
-async function statusOf(
-  deps: GrazrPoolKeyTransferDeps,
-  host: GrazrHostRef
-): Promise<GrazrHostStatus | null> {
-  try {
-    return await deps.grazr.status(host)
-  } catch {
-    return null
-  }
-}
-
-const describeError = (error: unknown): string =>
-  redactGrazrKeys(error instanceof Error ? error.message : String(error))
 
 export async function sendGrazrPoolKeys(
   deps: GrazrPoolKeyTransferDeps,
@@ -197,7 +106,7 @@ export async function sendGrazrPoolKeys(
     ).values()
   ]
   const [sourceStatus, ...targetStatuses] = await Promise.all(
-    [request.fromHost, ...targets].map((host) => statusOf(deps, host))
+    [request.fromHost, ...targets].map((host) => grazrPoolStatusOf(deps.grazr, host))
   )
   const checked = targets.map((host, index) => ({
     host,
@@ -249,7 +158,7 @@ export async function sendGrazrPoolKeys(
     }
     exported = outcome.value
   } catch (error) {
-    const thrown = failure('refused', describeError(error))
+    const thrown = failure('refused', describeGrazrPoolError(error))
     return { source: thrown, targets: notSent() }
   }
 
@@ -263,7 +172,7 @@ export async function sendGrazrPoolKeys(
         try {
           return { host, hostLabel, outcome: await importInto(deps, host, document, request) }
         } catch (error) {
-          return { host, hostLabel, outcome: failure('refused', describeError(error)) }
+          return { host, hostLabel, outcome: failure('refused', describeGrazrPoolError(error)) }
         }
       })
     )

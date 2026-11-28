@@ -329,7 +329,7 @@ function GrazrAccountsBody({
                 void run(() => window.api.grazr.setEnabled(host, checked))
               }
             />
-            <GrazrCreditPoolSection host={host} worktreeId={worktreeId} onClose={onClose} />
+            <GrazrCreditPoolSection host={host} hostLabel={label} report={report} />
             <GrazrSyncSection
               host={host}
               onReauthenticate={terminalAvailable ? () => void startLogin() : null}

@@ -3,6 +3,8 @@ import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import type {
   GrazrActionResult,
+  GrazrPoolAddRequest,
+  GrazrPoolAddResult,
   GrazrPoolHostActionResult,
   GrazrPoolRemoveRequest,
   GrazrPoolSendKeysRequest,
@@ -39,6 +41,7 @@ export type GrazrCreditPool = {
   removeOrganization: (request: GrazrPoolRemoveRequest) => Promise<boolean>
   sendKeys: (request: GrazrPoolSendKeysRequest) => Promise<GrazrPoolSendKeysResult | null>
   installCli: (host: GrazrHostRef) => Promise<void>
+  addOrganization: (request: GrazrPoolAddRequest) => Promise<GrazrPoolAddResult | null>
 }
 
 /** The credit pool across every host, read on the dialog's cadence and when the window regains focus. */
@@ -133,6 +136,12 @@ export function useGrazrCreditPool(pollMs: number): GrazrCreditPool {
     [guarded]
   )
 
+  const addOrganization = useCallback(
+    (request: GrazrPoolAddRequest) =>
+      guarded<GrazrPoolAddResult | null>(() => window.api.grazr.poolAdd(request), null),
+    [guarded]
+  )
+
   return {
     view,
     loading,
@@ -142,6 +151,7 @@ export function useGrazrCreditPool(pollMs: number): GrazrCreditPool {
     applySettings,
     removeOrganization,
     sendKeys,
-    installCli
+    installCli,
+    addOrganization
   }
 }

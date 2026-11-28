@@ -164,7 +164,6 @@ const frame = (view: GrazrPoolView | null, loading = false): React.JSX.Element =
       loading={loading}
       loadError={null}
       busy={false}
-      addDisabledReason={null}
       actions={actions}
     />
   </div>

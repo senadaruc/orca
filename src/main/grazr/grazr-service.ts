@@ -268,14 +268,14 @@ export function createGrazrService(deps: GrazrServiceDeps): GrazrService {
     install: (host, force) => action(host, 'install', force ? ['--force'] : []),
     uninstall: (host) => action(host, 'uninstall', []),
     deploy: (host) => serial(host, async () => deploy(deps.resolve(host))),
-    async enrolCommand(host, purpose = 'account') {
+    async enrolCommand(host) {
       const resolved = deps.resolve(host)
       if (resolved.kind === 'unsupported-platform' || resolved.kind === 'no-ssh-access') {
         return { error: grazrBlockedMessage(resolved.kind) }
       }
       const remote = resolved.kind === 'ssh'
       return {
-        command: grazrEnrolTerminalCommand(remote, deps.homedir(), deps.platform, purpose)
+        command: grazrEnrolTerminalCommand(remote, deps.homedir(), deps.platform)
       }
     },
     onHost,

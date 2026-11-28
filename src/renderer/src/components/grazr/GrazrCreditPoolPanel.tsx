@@ -96,33 +96,18 @@ export function GrazrCreditPoolPanel({
   loading,
   loadError,
   busy,
-  addDisabledReason,
   actions
 }: {
   view: GrazrPoolView | null
   loading: boolean
   loadError: string | null
   busy: boolean
-  /** Set when "Add organization…" cannot open a terminal, and why. */
-  addDisabledReason: string | null
   actions: GrazrCreditPanelActions
 }): React.JSX.Element {
   const keyHosts = view?.hosts.filter((h) => h.status === 'pool' || h.status === 'empty') ?? []
   const cliMissing = keyHosts.filter((host) => !host.cliInstalled)
   const note = view ? uncertaintyNote(view) : null
   const hasOrganizations = (view?.organizations.length ?? 0) > 0
-
-  const addButton = (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={busy || addDisabledReason !== null}
-      onClick={actions.onAddOrganization}
-    >
-      {translate('grazr.dialog.credits.addOrganization', 'Add organization…')}
-    </Button>
-  )
 
   return (
     <section
@@ -146,16 +131,15 @@ export function GrazrCreditPoolPanel({
             </p>
           )}
         </div>
-        {addDisabledReason !== null ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span>{addButton}</span>
-            </TooltipTrigger>
-            <TooltipContent>{addDisabledReason}</TooltipContent>
-          </Tooltip>
-        ) : (
-          addButton
-        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={actions.onAddOrganization}
+        >
+          {translate('grazr.dialog.credits.addOrganization', 'Add organization…')}
+        </Button>
       </div>
 
       {view === null && loading && <CreditSkeleton />}

@@ -1,10 +1,10 @@
 import { ipcRenderer } from 'electron'
 import type { PreloadApi } from '../api-types'
 import type {
+  GrazrPoolAddRequest,
   GrazrPoolRemoveRequest,
   GrazrPoolSendKeysRequest,
-  GrazrPoolSetRequest,
-  GrazrTerminalPurpose
+  GrazrPoolSetRequest
 } from '../../shared/grazr-api-types'
 import type { GrazrHostRef } from '../../shared/grazr-host'
 import {
@@ -24,8 +24,7 @@ export const grazrApi = {
     ipcRenderer.invoke('grazr:install', { host, force }),
   uninstall: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:uninstall', { host }),
   deploy: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:deploy', { host }),
-  enrolCommand: (host: GrazrHostRef, purpose?: GrazrTerminalPurpose) =>
-    ipcRenderer.invoke('grazr:enrolCommand', { host, purpose }),
+  enrolCommand: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:enrolCommand', { host }),
   drainNotices: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:drainNotices', { host }),
   syncState: () => ipcRenderer.invoke('grazr:syncState'),
   syncSetEnabled: (enabled: boolean) => ipcRenderer.invoke('grazr:syncSetEnabled', { enabled }),
@@ -38,6 +37,8 @@ export const grazrApi = {
   poolRemove: (request: GrazrPoolRemoveRequest) => ipcRenderer.invoke('grazr:pool:remove', request),
   poolSendKeys: (request: GrazrPoolSendKeysRequest) =>
     ipcRenderer.invoke('grazr:pool:sendKeys', request),
+  // The one call that carries an API key to main; nothing on this side keeps it.
+  poolAdd: (request: GrazrPoolAddRequest) => ipcRenderer.invoke('grazr:pool:add', request),
   poolCliInstall: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:pool:cliInstall', { host }),
   onSyncStateChanged: (callback: (snapshot: GrazrSyncSnapshot) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: GrazrSyncSnapshot): void =>

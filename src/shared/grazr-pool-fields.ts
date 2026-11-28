@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { GrazrHostRefSchema } from './grazr-host'
 
 // What the engine's `org` verbs accept, checked in main before anything reaches a host.
 
@@ -25,6 +26,14 @@ export type GrazrPoolKeyStore = (typeof GRAZR_POOL_KEY_STORES)[number]
 const Amount = z.string().regex(/^\$?\d{1,9}(\.\d{1,6})?$/)
 const OnOff = z.enum(['on', 'off'])
 
+/** An enrolled account's name or id, as `org add --account` and `org set account` take it. */
+export const GrazrPoolAccountSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[^\p{Cc}]+$/u)
+  .refine((account) => account.trim() !== '')
+
 /** One `org set LABEL FIELD VALUE`, each field with the value the engine accepts for it. */
 export const GrazrPoolSettingSchema = z.discriminatedUnion('field', [
   z.object({ field: z.literal('grant'), value: Amount }),
@@ -35,16 +44,37 @@ export const GrazrPoolSettingSchema = z.discriminatedUnion('field', [
     value: z.string().regex(/^(?:[1-9]|[12]\d|3[01])$/)
   }),
   // An enrolled account's name, id or number; `none` unlinks it.
-  z.object({
-    field: z.literal('account'),
-    value: z
-      .string()
-      .min(1)
-      .max(100)
-      .regex(/^[^\p{Cc}]+$/u)
-  }),
+  z.object({ field: z.literal('account'), value: GrazrPoolAccountSchema }),
   z.object({ field: z.literal('empty'), value: OnOff }),
   z.object({ field: z.literal('enabled'), value: OnOff }),
   z.object({ field: z.literal('label'), value: GrazrPoolLabelSchema })
 ])
 export type GrazrPoolSetting = z.infer<typeof GrazrPoolSettingSchema>
+
+export const GrazrPoolGrantUsdSchema = z.number().finite().min(0.01).max(100_000)
+export const GrazrPoolRenewsDaySchema = z.number().int().min(1).max(31)
+/** An API key as pasted: surrounding whitespace and newlines go, and what is left is one token. */
+export const GrazrPoolApiKeySchema = z
+  .string()
+  .max(4096)
+  .transform((key) => key.trim())
+  .pipe(
+    z
+      .string()
+      .min(20)
+      .max(512)
+      .regex(/^[^\s\p{Cc}\p{Cf}]+$/u)
+  )
+
+/** `org add --stdin`: the fields go on the command line, the key only on stdin. */
+export const GrazrPoolAddRequestSchema = z
+  .object({
+    host: GrazrHostRefSchema,
+    label: GrazrPoolLabelSchema,
+    account: GrazrPoolAccountSchema.nullable(),
+    grantUsd: GrazrPoolGrantUsdSchema,
+    renewsDay: GrazrPoolRenewsDaySchema,
+    attested: z.boolean(),
+    key: GrazrPoolApiKeySchema
+  })
+  .strict()

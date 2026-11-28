@@ -175,7 +175,7 @@ function multiplierOf(tier: string | null): string | null {
 }
 
 // Mirrors is_ultra in the engine: Max 20x was renamed Ultra, and its plan type may itself say ultra.
-function isUltraPlan(plan: GrazrPlan): boolean {
+export function isGrazrUltraPlan(plan: GrazrPlan): boolean {
   const lower = (value: string | null): string => value?.toLowerCase() ?? ''
   const { type, tier, seat_tier: seatTier } = plan
   return (
@@ -187,7 +187,7 @@ function isUltraPlan(plan: GrazrPlan): boolean {
 
 /** "Pro", "Ultra" (formerly Max 20x), "Team 5x": the plan with its usage multiplier, the seat's own before the organization's. */
 export function grazrPlanLabel(plan: GrazrPlan): string {
-  if (isUltraPlan(plan)) {
+  if (isGrazrUltraPlan(plan)) {
     return 'Ultra'
   }
   const name =

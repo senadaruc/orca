@@ -1,4 +1,3 @@
-import type { GrazrTerminalPurpose } from '../../shared/grazr-api-types'
 import type { GrazrPoolKeyStore, GrazrPoolSetting } from '../../shared/grazr-pool-fields'
 import { quotePosixShell } from '../../shared/shell/launch/shell-argument-quoting'
 
@@ -19,8 +18,16 @@ export type GrazrVerb =
   | 'cli-install'
 
 /** The `org` subcommands Orca runs. `org export` is not one: its stdout holds the keys, so it runs
- *  only through the runner's exportKeys, and `org add` prompts, so it runs in a terminal. */
+ *  only through the runner's exportKeys. `add` takes its key on stdin, never here. */
 export type GrazrOrgCommand =
+  | {
+      op: 'add'
+      label: string
+      account: string | null
+      grant: string
+      renewsDay: number
+      attested: boolean
+    }
   | ({ op: 'set'; label: string } & GrazrPoolSetting)
   | { op: 'remove'; label: string }
   | { op: 'import'; store: GrazrPoolKeyStore | null }
@@ -28,6 +35,20 @@ export type GrazrOrgCommand =
 
 export function grazrOrgArgs(command: GrazrOrgCommand): string[] {
   switch (command.op) {
+    case 'add':
+      return [
+        'add',
+        '--stdin',
+        '--label',
+        command.label,
+        ...(command.account === null ? [] : ['--account', command.account]),
+        '--grant',
+        command.grant,
+        '--renews-day',
+        String(command.renewsDay),
+        ...(command.attested ? ['--attest-no-paid-credits'] : []),
+        '--json'
+      ]
     case 'set':
       return ['set', command.label, command.field, command.value]
     case 'remove':
@@ -41,11 +62,6 @@ export function grazrOrgArgs(command: GrazrOrgCommand): string[] {
 
 export function grazrOrgExportArgs(labels: readonly string[] | 'all'): string[] {
   return ['export', ...(labels === 'all' ? ['--all'] : labels)]
-}
-
-const TERMINAL_ARGS: Record<GrazrTerminalPurpose, string[]> = {
-  account: ['enrol'],
-  organization: ['org', 'add']
 }
 
 export type GrazrTarget = { remote: boolean; platform: NodeJS.Platform; homedir: string }
@@ -106,17 +122,15 @@ export function grazrRemoteCommand(verb: GrazrVerb, args: readonly string[]): st
 export function grazrEnrolTerminalCommand(
   remote: boolean,
   homedir: string,
-  platform: NodeJS.Platform,
-  purpose: GrazrTerminalPurpose = 'account'
+  platform: NodeJS.Platform
 ): string {
   const env = grazrEngineEnv({ remote, platform, homedir })
-  const args = TERMINAL_ARGS[purpose]
   if (remote) {
-    return [renderEnv(env, true), 'python3', `"${enginePath(REMOTE_HOME)}"`, ...args].join(' ')
+    return [renderEnv(env, true), 'python3', `"${enginePath(REMOTE_HOME)}"`, 'enrol'].join(' ')
   }
   // Why: a home directory with spaces or quotes must reach the local shell as one word.
   const localEnv = Object.entries(env)
     .map(([key, value]) => `${key}=${quotePosixShell(value)}`)
     .join(' ')
-  return [localEnv, 'python3', quotePosixShell(enginePath(homedir)), ...args].join(' ')
+  return [localEnv, 'python3', quotePosixShell(enginePath(homedir)), 'enrol'].join(' ')
 }

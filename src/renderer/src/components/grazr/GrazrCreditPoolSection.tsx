@@ -3,9 +3,10 @@ import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import type { GrazrHostRef } from '../../../../shared/grazr-host'
 import type { GrazrPoolOrganizationView } from '../../../../shared/grazr-pool-view'
+import type { GrazrStatusReport } from '../../../../shared/grazr-status-report'
 import { GRAZR_DIALOG_POLL_MS } from './grazr-dialog-poll'
 import { GRAZR_CONSOLE_BILLING_URL } from './grazr-credit-format'
-import { openGrazrEnrolTerminal } from './grazr-enrol-terminal'
+import { GrazrCreditAddDialog } from './GrazrCreditAddDialog'
 import { GrazrCreditEditDialog } from './GrazrCreditEditDialog'
 import { GrazrCreditPoolPanel, GRAZR_RUN_COMMAND } from './GrazrCreditPoolPanel'
 import { GrazrCreditRemainingDialog } from './GrazrCreditRemainingDialog'
@@ -25,61 +26,25 @@ function openBilling(): void {
     .catch((error) => toast.error(messageOf(error)))
 }
 
-// The dialog's API credits section: reads the pool, and opens a terminal for `org add` so the API
-// key is typed there and never passes through the renderer.
+// The dialog's API credits section: reads the pool and opens its dialogs, adding an organization among them.
 export function GrazrCreditPoolSection({
   host,
-  worktreeId,
-  onClose
+  hostLabel,
+  report
 }: {
   host: GrazrHostRef
-  worktreeId: string | null
-  onClose: () => void
+  hostLabel: string
+  report: GrazrStatusReport | null
 }): React.JSX.Element {
   const pool = useGrazrCreditPool(GRAZR_DIALOG_POLL_MS)
   const [open, setOpen] = useState<OpenDialog | null>(null)
+  const [adding, setAdding] = useState(false)
   const organization =
     open === null
       ? null
       : (pool.view?.organizations.find((o) => o.key === open.organizationKey) ?? null)
   const show = (kind: OpenDialog['kind']) => (target: GrazrPoolOrganizationView) =>
     setOpen({ kind, organizationKey: target.key })
-
-  async function addOrganization(): Promise<void> {
-    if (worktreeId === null) {
-      return
-    }
-    try {
-      const enrol = await window.api.grazr.enrolCommand(host, 'organization')
-      if ('error' in enrol) {
-        toast.error(enrol.error)
-        return
-      }
-      const opened = openGrazrEnrolTerminal({
-        worktreeId,
-        command: enrol.command,
-        label: translate('grazr.dialog.credits.organizationTabLabel', 'API credits')
-      })
-      if (opened === null) {
-        toast.error(
-          translate(
-            'grazr.dialog.credits.terminalFailed',
-            'Could not open a terminal for the organization.'
-          )
-        )
-        return
-      }
-      toast.message(
-        translate(
-          'grazr.dialog.credits.finishOrganization',
-          'Type the API key in the terminal, then reopen Claude Accounts'
-        )
-      )
-      onClose()
-    } catch (error) {
-      toast.error(messageOf(error))
-    }
-  }
 
   async function markNotEmpty(target: GrazrPoolOrganizationView): Promise<void> {
     await pool.applySettings(
@@ -102,13 +67,8 @@ export function GrazrCreditPoolSection({
         loading={pool.loading}
         loadError={pool.loadError}
         busy={pool.busy}
-        addDisabledReason={
-          worktreeId === null
-            ? translate('grazr.dialog.openWorkspaceFirst', 'Open a workspace on this server first')
-            : null
-        }
         actions={{
-          onAddOrganization: () => void addOrganization(),
+          onAddOrganization: () => setAdding(true),
           onInstallCli: (target) => void pool.installCli(target),
           onCopyCommand: () =>
             void window.api.ui
@@ -124,6 +84,17 @@ export function GrazrCreditPoolSection({
           onOpenBilling: openBilling
         }}
       />
+      {adding && (
+        <GrazrCreditAddDialog
+          host={host}
+          hostLabel={hostLabel}
+          report={report}
+          view={pool.view}
+          busy={pool.busy}
+          onAdd={pool.addOrganization}
+          onClose={() => setAdding(false)}
+        />
+      )}
       {open !== null && organization !== null && pool.view !== null && (
         <>
           {open.kind === 'remaining' && (

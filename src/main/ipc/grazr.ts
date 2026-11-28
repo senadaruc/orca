@@ -4,9 +4,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import { z } from 'zod'
-import type { GrazrApi, GrazrPoolApi } from '../../shared/grazr-api-types'
+import type { GrazrApi, GrazrPoolAddResult, GrazrPoolApi } from '../../shared/grazr-api-types'
 import { grazrHostKey, GrazrHostRefSchema } from '../../shared/grazr-host'
 import {
+  GrazrPoolAddRequestSchema,
   GRAZR_POOL_HOST_FIELDS,
   GRAZR_POOL_KEY_STORES,
   GRAZR_POOL_SHARED_FIELDS,
@@ -40,9 +41,6 @@ const SwapArgs = HostArgs.extend({ name: z.string().min(1).optional() }).strict(
 const SetEnabledArgs = HostArgs.extend({ enabled: z.boolean() }).strict()
 const InstallArgs = HostArgs.extend({ force: z.boolean() }).strict()
 const SetAccountsArgs = HostArgs.extend({ names: z.array(z.string().min(1)) }).strict()
-const EnrolCommandArgs = HostArgs.extend({
-  purpose: z.enum(['account', 'organization']).optional()
-}).strict()
 const OrganizationKey = z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/)
 const PoolSetArgs = z
   .discriminatedUnion('scope', [
@@ -227,6 +225,22 @@ export function registerGrazrPoolHandlers(pool: GrazrPoolApi): void {
   ipcMain.handle('grazr:pool:sendKeys', (_event, args: unknown) =>
     pool.poolSendKeys(PoolSendKeysArgs.parse(args))
   )
+  // Why: this payload holds an API key, so the handler never throws: Electron logs a handler's
+  // throw in main and rejects the renderer's call with its text. A failure is a typed reply.
+  ipcMain.handle('grazr:pool:add', (_event, args: unknown): Promise<GrazrPoolAddResult> => {
+    const parsed = GrazrPoolAddRequestSchema.safeParse(args)
+    if (!parsed.success) {
+      return Promise.resolve({
+        ok: false,
+        reason: 'refused',
+        message: translateMain(
+          'grazr.main.poolAddInvalid',
+          'The new organization has a value the engine does not take.'
+        )
+      })
+    }
+    return pool.poolAdd(parsed.data)
+  })
   ipcMain.handle('grazr:pool:cliInstall', (_event, args: unknown) =>
     pool.poolCliInstall(HostArgs.parse(args).host)
   )
@@ -272,10 +286,9 @@ export function registerGrazrHandlers(grazr: GrazrApi): void {
     grazr.uninstall(HostArgs.parse(args).host)
   )
   ipcMain.handle('grazr:deploy', (_event, args: unknown) => grazr.deploy(HostArgs.parse(args).host))
-  ipcMain.handle('grazr:enrolCommand', (_event, args: unknown) => {
-    const parsed = EnrolCommandArgs.parse(args)
-    return grazr.enrolCommand(parsed.host, parsed.purpose)
-  })
+  ipcMain.handle('grazr:enrolCommand', (_event, args: unknown) =>
+    grazr.enrolCommand(HostArgs.parse(args).host)
+  )
   ipcMain.handle('grazr:drainNotices', (_event, args: unknown) =>
     grazr.drainNotices(HostArgs.parse(args).host)
   )

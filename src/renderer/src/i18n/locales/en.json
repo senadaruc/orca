@@ -178,9 +178,6 @@
         "headlessOnly": "Only headless runs use these credits. Interactive sessions stay on your subscription.",
         "neverPay": "Credits stop when used up as long as the organization has no purchased credits and auto-reload is off.",
         "checkBilling": "Check on the Console",
-        "organizationTabLabel": "API credits",
-        "terminalFailed": "Could not open a terminal for the organization.",
-        "finishOrganization": "Type the API key in the terminal, then reopen Claude Accounts",
         "copied": "Copied",
         "remaining": {
           "title": "Set remaining",
@@ -214,7 +211,35 @@
           "disabled": "disabled",
           "unknown": "unknown"
         },
-        "cliInstalled": "The grazr command is installed."
+        "cliInstalled": "The grazr command is installed.",
+        "add": {
+          "updateEngineFirst": "Use Update engine… in Claude Accounts for that host, then try again.",
+          "keyTypeTooNew": "This engine version does not accept this key type yet; update the engine.",
+          "added": "Added {{label}}",
+          "loginToken": "That is a login token, not an API key.",
+          "adminKey": "That is an Admin API key, which can manage the whole organization. Use a plain API key.",
+          "account": "Account",
+          "readingAccounts": "Reading accounts…",
+          "notLinked": "Not linked",
+          "alreadyLinked": "already linked",
+          "accountHint": "The subscription whose monthly API credits go to this organization.",
+          "key": "API key",
+          "keyHint": "Make it in the organization the credits go to.",
+          "openKeysPage": "Open the Console's API keys page",
+          "title": "Add organization",
+          "description": "grazr keeps the organization's API key on the host and spends its monthly API credits on headless runs.",
+          "host": "Host",
+          "label": "Label",
+          "labelTaken": "Another organization on this host has this label.",
+          "labelHint": "Letters, digits, - and _, up to 40, not starting with -.",
+          "grant": "Monthly credit (USD)",
+          "teamGrant": "The pooled amount shown on the billing page, up to 500.",
+          "renewsDay": "Renewal day (1–31)",
+          "renewsDayHint": "The day shown as Next credit on the plan's billing page.",
+          "attest": "This organization has no purchased credits and auto-reload is off",
+          "attestHint": "Otherwise runs continue on paid credits once the monthly credits are used.",
+          "submit": "Add organization"
+        }
       }
     },
     "main": {
@@ -242,7 +267,10 @@
       "poolEngineTooOld": "The engine on {{host}} ({{version}}) is older than the credit pool. Update it first.",
       "noImportReply": "The engine printed no import reply.",
       "poolNotSent": "Nothing was sent: the source exported nothing.",
-      "poolNothingExported": "The source exported nothing."
+      "poolNothingExported": "The source exported nothing.",
+      "poolAddEngineTooOld": "The engine on {{host}} cannot add an organization from Orca yet. Update it first.",
+      "noAddReply": "The engine printed no reply to the new organization.",
+      "poolAddInvalid": "The new organization has a value the engine does not take."
     },
     "menu": {
       "accounts": "Accounts…",

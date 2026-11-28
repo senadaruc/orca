@@ -56,6 +56,8 @@ export function createGrazrApi(): PreloadApi['grazr'] {
     poolSet: rejectDesktopOnly,
     poolRemove: rejectDesktopOnly,
     poolSendKeys: rejectDesktopOnly,
+    poolAdd: () =>
+      Promise.resolve({ ok: false, reason: 'unsupported-platform', message: desktopOnlyMessage() }),
     poolCliInstall: rejectDesktopOnly
   }
 }

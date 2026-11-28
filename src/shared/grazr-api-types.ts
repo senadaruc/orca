@@ -5,7 +5,7 @@ import type {
   GrazrPoolSharedField
 } from './grazr-pool-fields'
 import type { GrazrPoolView } from './grazr-pool-view'
-import type { GrazrStatusReport } from './grazr-status-report'
+import type { GrazrPoolState, GrazrStatusReport } from './grazr-status-report'
 import type { GrazrSyncSnapshot } from './grazr-sync-types'
 
 export type GrazrHostOutcome =
@@ -30,9 +30,6 @@ export type GrazrActionResult =
   | { ok: true; message: string }
   | { ok: false; message: string; foreignOwner?: boolean }
 
-/** account: `enrol`; organization: `org add`, which reads the API key hidden in the terminal. */
-export type GrazrTerminalPurpose = 'account' | 'organization'
-
 export type GrazrNotice = {
   ts: string
   title: string
@@ -49,11 +46,8 @@ export type GrazrApi = {
   install(host: GrazrHostRef, force: boolean): Promise<GrazrActionResult>
   uninstall(host: GrazrHostRef): Promise<GrazrActionResult>
   deploy(host: GrazrHostRef): Promise<GrazrActionResult>
-  /** The line a terminal tab runs on that host: an account's enrolment, or `org add`. */
-  enrolCommand(
-    host: GrazrHostRef,
-    purpose?: GrazrTerminalPurpose
-  ): Promise<{ command: string } | { error: string }>
+  /** The line a terminal tab runs on that host to enrol an account. */
+  enrolCommand(host: GrazrHostRef): Promise<{ command: string } | { error: string }>
   drainNotices(host: GrazrHostRef): Promise<GrazrNotice[]>
 }
 
@@ -137,12 +131,31 @@ export type GrazrPoolSendKeysResult = {
   targets: GrazrPoolTargetResult[]
 }
 
+/** `org add --stdin` on one host. The key crosses to main in this request alone, and reaches the
+ *  engine on its stdin; nothing sent back carries it. */
+export type GrazrPoolAddRequest = {
+  host: GrazrHostRef
+  label: string
+  /** An enrolled account's id on that host; null leaves the organization unlinked. */
+  account: string | null
+  grantUsd: number
+  renewsDay: number
+  /** The person confirmed the organization has no purchased credits and auto-reload is off. */
+  attested: boolean
+  key: string
+}
+
+export type GrazrPoolAddResult =
+  | { ok: true; label: string; state: GrazrPoolState }
+  | GrazrPoolTransferFailure
+
 /** The API credit pool across every host, kept by the main process. */
 export type GrazrPoolApi = {
   poolGet(): Promise<GrazrPoolView>
   poolSet(request: GrazrPoolSetRequest): Promise<GrazrPoolHostActionResult[]>
   poolRemove(request: GrazrPoolRemoveRequest): Promise<GrazrPoolHostActionResult[]>
   poolSendKeys(request: GrazrPoolSendKeysRequest): Promise<GrazrPoolSendKeysResult>
+  poolAdd(request: GrazrPoolAddRequest): Promise<GrazrPoolAddResult>
   /** Installs the `grazr` command on that host, for `grazr run`. */
   poolCliInstall(host: GrazrHostRef): Promise<GrazrActionResult>
 }
