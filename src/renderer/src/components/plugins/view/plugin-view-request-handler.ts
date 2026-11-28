@@ -35,6 +35,7 @@ import { captureChrome } from './plugin-view-chrome-capture'
 import { pickWorkspaceToShow } from './plugin-view-workspace-pick'
 import {
   openFolderWorkspace,
+  placeChatDraft,
   openWorkspaceFile,
   runBuiltInAction
 } from './plugin-view-host-actions'
@@ -237,6 +238,8 @@ export async function handlePluginViewRequest(
         return runBuiltInAction(request)
       case 'open-folder-workspace':
         return openFolderWorkspace(request)
+      case 'place-chat-draft':
+        return placeChatDraft(request)
       case 'end-capture': {
         endPluginShotReplay()
         usePluginViewCaptureStore.getState().end(request.captureId)

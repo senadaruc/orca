@@ -47,12 +47,12 @@ export function pluginCapabilityDescription(kind: string, fallback: string): str
     case 'session:read':
       return translate(
         'auto.components.settings.PluginConsentDialog.capability.sessionRead',
-        'Read your agent chats and their tool output, including SSH'
+        'Read your agent chats, their tool output and transcripts, including SSH'
       )
     case 'session:write':
       return translate(
         'auto.components.settings.PluginConsentDialog.capability.sessionWrite',
-        'Send messages to your agent chats, including SSH'
+        'Send messages to your agent chats and open chats handed to you, including SSH'
       )
     case 'notifications:show':
       return translate(

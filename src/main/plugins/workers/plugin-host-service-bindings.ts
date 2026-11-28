@@ -15,7 +15,8 @@ import { PluginKvStore } from '../plugin-storage-store'
 import type { TerminalInputKind } from '../../../shared/terminal/input/terminal-input-kind'
 import { pluginTerminalTitle, type PluginAgentStatusRow } from './plugin-workspace-projection'
 import type { PluginAppearanceService } from '../appearance/plugin-appearance-service'
-import type { PluginAgentSessionRecordRow } from './plugin-host-session-method-bindings'
+import type { PluginAgentSessionCatalog } from './plugin-host-session-method-bindings'
+import { pluginSessionTransferDirectory } from '../plugin-session-transfer-files'
 
 export type PluginRuntimeDelegate = {
   resolveActiveWorktreeContext(): Promise<{
@@ -51,8 +52,8 @@ export type PluginRuntimeDelegate = {
   listAgentStatuses?(): readonly PluginAgentStatusRow[]
   /** The runtime RPC the `orca` CLI calls, in process; absent where none is bound. */
   callRuntime?: PluginRuntimeRpc
-  /** The chat records this host's journal keeps; absent where none is bound. */
-  listAgentSessions?(): Promise<readonly PluginAgentSessionRecordRow[]>
+  /** The chats this host's journal keeps; absent where none is bound. */
+  agentSessions?: PluginAgentSessionCatalog
 }
 
 export function bindPluginHostServices(input: {
@@ -79,9 +80,8 @@ export function bindPluginHostServices(input: {
       ? statusBarServices(input.statusBar, input.declaredStatusBarItemIds, input.statusBarRevision)
       : null,
     runtimeRpc: delegate.callRuntime ?? null,
-    agentSessions: delegate.listAgentSessions
-      ? { list: async () => (await delegate.listAgentSessions?.()) ?? [] }
-      : null,
+    agentSessions: delegate.agentSessions ?? null,
+    sessionTransferDirectory: (key) => pluginSessionTransferDirectory(pluginsDataDir, key),
     renderer: input.renderer ?? null,
     resolveActiveWorktreeContext: async () => {
       const context = await delegate.resolveActiveWorktreeContext()

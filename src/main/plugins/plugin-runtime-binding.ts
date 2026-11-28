@@ -7,7 +7,7 @@ import { installPluginHookRunner } from './hooks/plugin-hook-participants'
 import { installPluginResidentWorkerWarmer } from './workers/plugin-resident-worker'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { pluginRuntimeRpc } from './plugin-runtime-rpc'
-import { readPluginAgentSessionRecords } from './plugin-agent-session-catalog'
+import { pluginAgentSessionCatalog } from './plugin-agent-session-catalog'
 import type { PluginRuntimeRpc } from './workers/plugin-host-workspace-method-bindings'
 import {
   pluginTerminalTitle,
@@ -26,7 +26,7 @@ type PluginEvents = {
 
 type RuntimeDelegateSource = Omit<
   PluginRuntimeDelegate,
-  'listAgentStatuses' | 'callRuntime' | 'listAgentSessions'
+  'listAgentStatuses' | 'callRuntime' | 'agentSessions'
 >
 
 const WORKSPACE_CHANGE_DEBOUNCE_MS = 150
@@ -56,7 +56,7 @@ export function bindPluginRuntime(
   const statuses = () => hookServer.getStatusSnapshot()
   const delegate: PluginRuntimeDelegate = {
     ...pluginRuntimeDelegate(runtime, statuses, pluginRuntimeRpc(runtime)),
-    listAgentSessions: () => readPluginAgentSessionRecords(runtime)
+    agentSessions: pluginAgentSessionCatalog(runtime)
   }
   service.setRuntimeDelegate(delegate)
   installPluginHookRunner(service, runtime)

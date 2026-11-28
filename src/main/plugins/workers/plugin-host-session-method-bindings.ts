@@ -36,8 +36,21 @@ export type PluginAgentSessionRecordRow = {
   updatedAt: number
 }
 
+/** What a handover reads of one chat, host-side only: the plugin never sees the account home. */
+export type PluginAgentSessionTransferSource = {
+  row: PluginAgentSessionRecordRow
+  /** The agent's own conversation id (Claude's session id); null before the chat started. */
+  providerSessionId: string | null
+  accountHomePath: string | null
+}
+
 export type PluginAgentSessionCatalog = {
   list(): Promise<readonly PluginAgentSessionRecordRow[]>
+  transferSource(sessionId: string): Promise<PluginAgentSessionTransferSource | null>
+  /** Orca's hand-off excerpt of the chat, from its journal. */
+  brief(sessionId: string): Promise<string>
+  /** Where a new Claude chat on this host keeps its transcripts. */
+  claudeAccountHome(): Promise<string>
 }
 
 const api = PLUGIN_HOST_API
@@ -98,7 +111,7 @@ type SessionPage = {
   shortened: boolean
 }
 
-function rpc(services: PluginHostServices): PluginRuntimeRpc {
+export function sessionRpc(services: PluginHostServices): PluginRuntimeRpc {
   if (!services.runtimeRpc) {
     throw new PluginHostCallError('unavailable', 'this Orca host cannot read agent chats')
   }
@@ -118,11 +131,11 @@ function hostOf(hostId: string | null | undefined): string {
 }
 
 /** Branches and remotes from the lists `workspace.list` reads; a failed lookup leaves them out. */
-async function workspaceFacts(services: PluginHostServices): Promise<{
+export async function workspaceFacts(services: PluginHostServices): Promise<{
   branch: (row: PluginAgentSessionRecordRow) => string | undefined
   remoteUrl: (row: PluginAgentSessionRecordRow) => string | undefined
 }> {
-  const call = rpc(services)
+  const call = sessionRpc(services)
   const [worktrees, repos] = await Promise.allSettled([
     call('worktree.list', { limit: PLUGIN_SESSION_LIST_LIMIT }),
     call('repo.list', {})
@@ -158,7 +171,7 @@ async function workspaceFacts(services: PluginHostServices): Promise<{
   }
 }
 
-function listRow(
+export function listRow(
   record: PluginAgentSessionRecordRow,
   facts: Awaited<ReturnType<typeof workspaceFacts>>
 ) {
@@ -184,7 +197,7 @@ async function readHistoryPage(
   }
 ): Promise<SessionPage> {
   const answer = historyAnswer.parse(
-    await rpc(services)('agentSession.history', request, signal ? { signal } : {})
+    await sessionRpc(services)('agentSession.history', request, signal ? { signal } : {})
   )
   const { page } = answer
   return {

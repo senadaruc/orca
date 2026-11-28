@@ -28,6 +28,7 @@ import {
   type PluginRuntimeRpc
 } from './plugin-host-workspace-method-bindings'
 import type { PluginAppearanceService } from '../appearance/plugin-appearance-service'
+import { PLUGIN_SESSION_TRANSFER_HANDLERS } from './plugin-host-session-transfer-bindings'
 import {
   PLUGIN_SESSION_METHOD_HANDLERS,
   type PluginAgentSessionCatalog
@@ -99,6 +100,8 @@ export type PluginHostServices = {
   runtimeRpc?: PluginRuntimeRpc | null
   /** The agent chats this host's journal keeps; absent without a runtime. */
   agentSessions?: PluginAgentSessionCatalog | null
+  /** A plugin's folder for chat transcripts it exports or receives. */
+  sessionTransferDirectory?: (pluginKey: string) => string
   /** Orca's window, for actions only it can take; absent in headless serve. */
   renderer?: PluginHostRendererActions | null
   settings: {
@@ -233,7 +236,8 @@ const HANDLERS: Record<PluginHostMethodName, BoundPluginHostMethod> = {
   ...PLUGIN_PANEL_BRIDGE_HANDLERS,
   ...PLUGIN_STATUS_BAR_HANDLERS,
   ...PLUGIN_WORKSPACE_ACTION_HANDLERS,
-  ...PLUGIN_SESSION_METHOD_HANDLERS
+  ...PLUGIN_SESSION_METHOD_HANDLERS,
+  ...PLUGIN_SESSION_TRANSFER_HANDLERS
 }
 
 function requireDesktop(services: PluginHostServices): PluginDesktopFrameServices {

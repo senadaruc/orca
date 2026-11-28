@@ -139,6 +139,14 @@ function summarizeParams(method: string, params: unknown): string {
       const title = typeof record.title === 'string' ? record.title : ''
       return `titleChars=${title.length}`
     }
+    case 'sessions.send': {
+      const text = typeof record.text === 'string' ? record.text : ''
+      return `session=${String(record.sessionId)} bytes=${Buffer.byteLength(text, 'utf8')}`
+    }
+    case 'sessions.exportBundle':
+      return `session=${String(record.sessionId)} transcript=${record.includeTranscript === true}`
+    case 'sessions.importAndOpen':
+      return `workspace=${String(record.workspaceId)} transcript=${typeof record.transcriptPath === 'string'} briefChars=${typeof record.brief === 'string' ? record.brief.length : 0}`
     case 'storage.set':
     case 'storage.delete':
     case 'secrets.set':

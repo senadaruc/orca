@@ -84,8 +84,9 @@ export const PLUGIN_CAPABILITY_DESCRIPTIONS: Record<PluginCapabilityKind, string
   'settings:own': "Read and change the plugin's own settings",
   'appearance:write': 'Publish and select desktop application, editor and terminal colors',
   'session:read':
-    'Read your agent chats, local and SSH, including their messages and tool output, and get notified when they change',
-  'session:write': 'Send messages to your agent chats, local and SSH'
+    'Read your agent chats, local and SSH, including their messages, tool output and Claude transcripts, and get notified when they change',
+  'session:write':
+    'Send messages to your agent chats, local and SSH, and open chats handed over to you, resuming their Claude transcripts'
 }
 
 /** Canonicalize order, duplicates and field order so equivalent grants preserve consent across manifest formatting changes. */

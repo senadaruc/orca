@@ -8,6 +8,10 @@ import { useAppStore } from '@/store'
 import { getIndexedWorktreeMap } from '@/store/worktree-repo-index'
 import { selectFolderWorkspaces, selectWorktreesByRepo } from '@/store/workspace-record-selectors'
 import { parseWorkspaceKey } from '../../../../../shared/workspace-scope'
+import {
+  appendToNativeChatComposerDraft,
+  structuredAgentSessionDraftScopeKey
+} from '../../native-chat/native-chat-composer-draft-store'
 
 /** A plugin worker's `editor.open` and `commands.run`, run in this window. */
 
@@ -89,4 +93,14 @@ export function runBuiltInAction(
   return dispatchAppCommand(request.action, 'plugin-host')
     ? { requestId: request.requestId, ok: true }
     : fail(request.requestId, 'action_unavailable', `${request.action} cannot run in this view.`)
+}
+
+/** `sessions.importAndOpen`'s brief: added to the chat's composer, never sent. */
+export function placeChatDraft(
+  request: Extract<PluginViewRequest, { kind: 'place-chat-draft' }>
+): PluginViewReply {
+  appendToNativeChatComposerDraft(structuredAgentSessionDraftScopeKey(request.sessionId), {
+    text: request.text
+  })
+  return { requestId: request.requestId, ok: true }
 }

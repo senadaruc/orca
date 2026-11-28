@@ -214,6 +214,30 @@ declare module 'orca/host' {
       result: { sessionId: string; direction: "tail" | "before" | "after"; items: { itemId: string; revision: number; sequence: number; body: { kind: string } }[]; removedItemIds: string[]; nextCursor: { epoch: string; sequence: number }; liveCursor?: { epoch: string; sequence: number }; hasOlder: boolean; hasNewer: boolean; reset?: string; shortened: boolean }
       surfaces: "worker"
     }
+    /** Sends a message to an agent chat as if typed there, queued behind a running turn; at most 32 KiB. Audit-logged without its text. Since host API 1.5. */
+    "sessions.send": {
+      params: { sessionId: string; text: string }
+      result: { accepted: true; delivery: "sent" | "queued" }
+      surfaces: "worker"
+    }
+    /** Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a local Claude chat, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` (25 MiB at most). Since host API 1.5. */
+    "sessions.exportBundle": {
+      params: { sessionId: string; includeTranscript?: boolean }
+      result: { brief: string; session: { agent: string; title: string | null; executionHostId: string; launchDirectory?: string; branch?: string; remoteUrl?: string; claudeCodeVersion?: string }; transcript: { path: string; bytes: number; sourceSessionId: string; sourceCwd: string } | null; transcriptUnavailable?: "not_requested" | "not_claude" | "remote_host" | "not_found" | "too_large" | "unreadable" }
+      surfaces: "worker"
+    }
+    /** This plugin's folder for chat transcripts: `sessions.exportBundle` writes there, and `sessions.importAndOpen` reads only from there. Since host API 1.5. */
+    "sessions.transferDirectory": {
+      params: Record<string, never> | undefined
+      result: { path: string }
+      surfaces: "worker"
+    }
+    /** Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace (a workspace on this machine only), or starts a fresh chat, and leaves the brief unsent in its composer. Since host API 1.5. */
+    "sessions.importAndOpen": {
+      params: { workspaceId: string; transcriptPath?: string; sourceCwd?: string; sourceSessionId?: string; brief: string; title?: string; agent?: string }
+      result: { sessionId: string; resumed: boolean; draftPlaced: boolean; brief?: string }
+      surfaces: "worker"
+    }
   }
   export type HostMethodName = keyof HostMethods
   /** Methods a surface may call; any other gets `not_permitted`. */

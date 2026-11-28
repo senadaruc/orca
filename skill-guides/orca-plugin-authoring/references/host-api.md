@@ -6,7 +6,7 @@ Host API 1.5 (`"pluginApi": 1`). Call `host.call(method, params, { signal })`; a
 
 ## Methods per surface
 
-- Worker (`trusted-worker`, `main`): `orca` passed to `activate(orca)`: `workspace.readContext`, `terminal.sendText`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `agents.list`, `statusBar.update`, `appearance.read`, `appearance.apply`, `workspace.list`, `workspace.open`, `terminal.create`, `terminal.read`, `agent.launch`, `editor.open`, `commands.run`, `sessions.list`, `sessions.read`
+- Worker (`trusted-worker`, `main`): `orca` passed to `activate(orca)`: `workspace.readContext`, `terminal.sendText`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `agents.list`, `statusBar.update`, `appearance.read`, `appearance.apply`, `workspace.list`, `workspace.open`, `terminal.create`, `terminal.read`, `agent.launch`, `editor.open`, `commands.run`, `sessions.list`, `sessions.read`, `sessions.send`, `sessions.exportBundle`, `sessions.transferDirectory`, `sessions.importAndOpen`
 - Panel: global `orca` in an HTML panel; `host` imported from `orca` in a components panel: `workspace.readContext`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `shell.openExternal`, `files.saveAs`, `plugin.request`, `agents.list`, `events.subscribe`
 - Custom editor: global `orca` in the editor frame: `workspace.readContext`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `shell.openExternal`, `files.saveAs`, `plugin.request`, `agents.list`, `events.subscribe`
 
@@ -129,6 +129,14 @@ HTML panels and custom editors get these CSS variables from Orca's active theme,
   `(params?: {}) => { sessions: { sessionId: string; agent: string; title: string | null; status: "working" | "attention" | "idle" | null; executionHostId: string; wslDistro: string | null; workspaceId: string; workspaceKind: "worktree" | "folder"; launchDirectory?: string; branch?: string; remoteUrl?: string; createdAt: number; updatedAt: number }[]; truncated: boolean }`
 - `sessions.read` (capability `session:read`; worker; since 1.5): Reads a page of an agent chat's journal, 40 rows by default; `agent.session.changed` names the cursor to read after.
   `(params: { sessionId: string; direction?: "tail" | "before" | "after"; cursor?: { epoch: string; sequence: number }; limit?: number }) => { sessionId: string; direction: "tail" | "before" | "after"; items: { itemId: string; revision: number; sequence: number; body: { kind: string } }[]; removedItemIds: string[]; nextCursor: { epoch: string; sequence: number }; liveCursor?: { epoch: string; sequence: number }; hasOlder: boolean; hasNewer: boolean; reset?: string; shortened: boolean }`
+- `sessions.send` (capability `session:write`; worker; since 1.5): Sends a message to an agent chat as if typed there, queued behind a running turn; at most 32 KiB. Audit-logged without its text.
+  `(params: { sessionId: string; text: string }) => { accepted: true; delivery: "sent" | "queued" }`
+- `sessions.exportBundle` (capability `session:read`; worker; since 1.5): Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a local Claude chat, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` (25 MiB at most).
+  `(params: { sessionId: string; includeTranscript?: boolean }) => { brief: string; session: { agent: string; title: string | null; executionHostId: string; launchDirectory?: string; branch?: string; remoteUrl?: string; claudeCodeVersion?: string }; transcript: { path: string; bytes: number; sourceSessionId: string; sourceCwd: string } | null; transcriptUnavailable?: "not_requested" | "not_claude" | "remote_host" | "not_found" | "too_large" | "unreadable" }`
+- `sessions.transferDirectory` (capability `session:write`; worker; since 1.5): This plugin's folder for chat transcripts: `sessions.exportBundle` writes there, and `sessions.importAndOpen` reads only from there.
+  `(params?: {}) => { path: string }`
+- `sessions.importAndOpen` (capability `session:write`; worker; since 1.5): Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace (a workspace on this machine only), or starts a fresh chat, and leaves the brief unsent in its composer.
+  `(params: { workspaceId: string; transcriptPath?: string; sourceCwd?: string; sourceSessionId?: string; brief: string; title?: string; agent?: string }) => { sessionId: string; resumed: boolean; draftPlaced: boolean; brief?: string }`
 
 ## Hooks
 
@@ -164,8 +172,8 @@ List each in `contributes.hooks` (`{ "event", "onError"? }`; `main` and `trusted
 - `secrets:own` (since 1.4.245): Store and read secrets in the plugin's own encrypted file
 - `settings:own` (since 1.4.160): Read and change the plugin's own settings
 - `appearance:write` (since 1.4.249): Publish and select desktop application, editor and terminal colors
-- `session:read` (since 1.4.254): Read your agent chats, local and SSH, including their messages and tool output, and get notified when they change
-- `session:write` (since 1.4.254): Send messages to your agent chats, local and SSH
+- `session:read` (since 1.4.254): Read your agent chats, local and SSH, including their messages, tool output and Claude transcripts, and get notified when they change
+- `session:write` (since 1.4.254): Send messages to your agent chats, local and SSH, and open chats handed over to you, resuming their Claude transcripts
 
 ## Errors
 

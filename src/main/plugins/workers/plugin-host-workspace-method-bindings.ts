@@ -82,7 +82,11 @@ function rpc(services: PluginHostServices): PluginRuntimeRpc {
 
 /** A runtime call that changes something: refused if the plugin lost approval, or its worker
  *  cancelled the call, at any point before the runtime acts. */
-function effect(ctx: PluginHostMethodContext, method: string, params: unknown): Promise<unknown> {
+export function runtimeEffect(
+  ctx: PluginHostMethodContext,
+  method: string,
+  params: unknown
+): Promise<unknown> {
   ctx.scope.assertActive()
   return rpc(ctx.services)(method, params, {
     ...(ctx.scope.signal ? { signal: ctx.scope.signal } : {}),
@@ -94,7 +98,7 @@ function effect(ctx: PluginHostMethodContext, method: string, params: unknown): 
  * The selector a listed workspace id names. Ids carry their host (`identity:`, unique across
  * twins on two hosts) or are folder keys; a bare id from elsewhere is taken as an exact id.
  */
-function workspaceSelector(workspaceId: string): string {
+export function workspaceSelector(workspaceId: string): string {
   return workspaceId.startsWith('identity:') ? workspaceId : `id:${workspaceId}`
 }
 
@@ -104,50 +108,55 @@ function branchName(branch: string | undefined): string | null {
   return name || null
 }
 
-export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
-  'workspace.list': bind(api['workspace.list'], async (_params, { services }) => {
-    const call = rpc(services)
-    const [listed, repos, folderList] = await Promise.all([
-      call('worktree.list', { limit: PLUGIN_WORKSPACE_LIST_LIMIT }),
-      call('repo.list', {}),
-      call('folderWorkspace.list', undefined)
-    ])
-    const { worktrees, totalCount, truncated } = worktreeListAnswer.parse(listed)
-    const folderRepos = new Set(
-      repoListAnswer
-        .parse(repos)
-        .repos.filter((repo) => repo.kind === 'folder')
-        .map((repo) => repo.id)
-    )
-    const worktreeRows = worktrees.slice(0, PLUGIN_WORKSPACE_LIST_LIMIT).map((worktree) => {
-      const folder = folderRepos.has(worktree.repoId)
-      return {
-        id: worktree.identity ? `identity:${worktree.identity.key}` : worktree.id,
-        kind: folder ? ('folder' as const) : ('worktree' as const),
-        name: worktree.displayName,
-        path: worktree.path,
-        branch: folder ? null : branchName(worktree.branch),
-        hostId: worktree.hostId ?? null
-      }
-    })
-    // Project-group folders have no repo row; their key is what selectors take.
-    const projectFolders = folderListAnswer.parse(folderList).folderWorkspaces.map((folder) => ({
-      id: folderWorkspaceKey(folder.id),
-      kind: 'folder' as const,
-      name: folder.name,
-      path: folder.folderPath,
-      branch: null,
-      hostId: folder.executionHostId ?? null
-    }))
-    const room = PLUGIN_WORKSPACE_LIST_LIMIT - worktreeRows.length
+/** What `workspace.list` answers: this host's worktrees, then its project folders. */
+export async function listPluginWorkspaces(services: PluginHostServices) {
+  const call = rpc(services)
+  const [listed, repos, folderList] = await Promise.all([
+    call('worktree.list', { limit: PLUGIN_WORKSPACE_LIST_LIMIT }),
+    call('repo.list', {}),
+    call('folderWorkspace.list', undefined)
+  ])
+  const { worktrees, totalCount, truncated } = worktreeListAnswer.parse(listed)
+  const folderRepos = new Set(
+    repoListAnswer
+      .parse(repos)
+      .repos.filter((repo) => repo.kind === 'folder')
+      .map((repo) => repo.id)
+  )
+  const worktreeRows = worktrees.slice(0, PLUGIN_WORKSPACE_LIST_LIMIT).map((worktree) => {
+    const folder = folderRepos.has(worktree.repoId)
     return {
-      workspaces: [...worktreeRows, ...projectFolders.slice(0, room)],
-      truncated:
-        truncated === true ||
-        (totalCount ?? worktrees.length) > worktreeRows.length ||
-        projectFolders.length > room
+      id: worktree.identity ? `identity:${worktree.identity.key}` : worktree.id,
+      kind: folder ? ('folder' as const) : ('worktree' as const),
+      name: worktree.displayName,
+      path: worktree.path,
+      branch: folder ? null : branchName(worktree.branch),
+      hostId: worktree.hostId ?? null
     }
-  }),
+  })
+  // Project-group folders have no repo row; their key is what selectors take.
+  const projectFolders = folderListAnswer.parse(folderList).folderWorkspaces.map((folder) => ({
+    id: folderWorkspaceKey(folder.id),
+    kind: 'folder' as const,
+    name: folder.name,
+    path: folder.folderPath,
+    branch: null,
+    hostId: folder.executionHostId ?? null
+  }))
+  const room = PLUGIN_WORKSPACE_LIST_LIMIT - worktreeRows.length
+  return {
+    workspaces: [...worktreeRows, ...projectFolders.slice(0, room)],
+    truncated:
+      truncated === true ||
+      (totalCount ?? worktrees.length) > worktreeRows.length ||
+      projectFolders.length > room
+  }
+}
+
+export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
+  'workspace.list': bind(api['workspace.list'], (_params, { services }) =>
+    listPluginWorkspaces(services)
+  ),
   'workspace.open': bind(api['workspace.open'], async ({ workspaceId }, ctx) => {
     const scope = parseWorkspaceKey(workspaceId)
     if (scope?.type === 'folder') {
@@ -156,11 +165,11 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
       await renderer(ctx.services).openFolderWorkspace(scope.folderWorkspaceId)
       return { opened: true as const }
     }
-    await effect(ctx, 'worktree.activate', { worktree: workspaceSelector(workspaceId) })
+    await runtimeEffect(ctx, 'worktree.activate', { worktree: workspaceSelector(workspaceId) })
     return { opened: true as const }
   }),
   'terminal.create': bind(api['terminal.create'], async (params, ctx) => {
-    const answer = await effect(ctx, 'terminal.create', {
+    const answer = await runtimeEffect(ctx, 'terminal.create', {
       worktree: workspaceSelector(params.workspaceId),
       ...(params.title ? { title: params.title } : {}),
       ...(params.command ? { command: params.command } : {}),
@@ -185,7 +194,7 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
   }),
   'agent.launch': bind(api['agent.launch'], async (params, ctx) => {
     const worktree = workspaceSelector(params.workspaceId)
-    const answer = await effect(ctx, 'agent.launch', {
+    const answer = await runtimeEffect(ctx, 'agent.launch', {
       target: { kind: 'existing', worktree },
       agent: params.agent,
       // A terminal, so `terminal.read` and `terminal.sendText` reach the agent the call returns.
@@ -197,7 +206,7 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
     const terminalId = agentLaunchAnswer.parse(answer).outcome.handle
     if (params.prompt) {
       // Delivery waits for the agent's composer (up to a minute), longer than a host call may take.
-      void effect(ctx, 'agent.launch', {
+      void runtimeEffect(ctx, 'agent.launch', {
         target: { kind: 'existing', worktree },
         agent: params.agent,
         reuseTerminal: { handle: terminalId },
