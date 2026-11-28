@@ -12256,7 +12256,10 @@
           "orcaCloudConnect": "Connect profile",
           "orcaCloudRefresh": "Refresh status",
           "orcaCloudNotConfigured": "Set ORCA_CLOUD_API_URL and ORCA_CLOUD_CLIENT_ID to preview Orca Cloud sign-in in this dev build.",
-          "deleteAnywayClicked": "Delete Anyway clicked"
+          "deleteAnywayClicked": "Delete Anyway clicked",
+          "screenShare": "Screen share",
+          "screenShareDescription": "Captures this window or one pane into a local preview. Nothing leaves this machine.",
+          "screenShareStart": "Start a capture…"
         },
         "EphemeralVmRecipeRow": {
           "useInWorkspace": "Use in workspace"
@@ -24470,5 +24473,53 @@
     "stopped": "{{host}} stopped controlling browser tabs until Orca restarts.",
     "disallowed": "{{host}} can no longer control browser tabs. Turn it back on in Settings > SSH.",
     "failed": "Couldn’t stop {{host}}. Turn off its browser control in Settings > SSH."
+  },
+  "screenShare": {
+    "ended": {
+      "paneClosed": "Sharing stopped: the pane was closed.",
+      "paneChanged": "Sharing stopped: the pane now shows something else.",
+      "sourceEnded": "Sharing stopped."
+    },
+    "pill": {
+      "sharing": "Sharing {{target}}",
+      "stop": "Stop"
+    },
+    "preview": {
+      "title": "Local preview (dev)",
+      "stats": "{{width}}×{{height}} · {{fps}} fps"
+    },
+    "picker": {
+      "error": {
+        "unsupported": "Sharing needs the desktop app.",
+        "paneMissing": "That pane is no longer on screen.",
+        "paneNotIsolated": "Orca could not limit sharing to that pane, so nothing is shared.",
+        "failed": "Sharing did not start. Try again."
+      },
+      "window": "This Orca window",
+      "title": "Share your screen",
+      "description": "Choose what others will see.",
+      "pane": "One pane",
+      "noPanes": "No pane is on screen.",
+      "paneChooser": "Pane to share",
+      "otherSurface": "Another window or screen",
+      "comingLater": "Coming later",
+      "warning": "Viewers see everything you share, secrets on screen included.",
+      "cancel": "Cancel",
+      "start": "Start sharing"
+    },
+    "label": {
+      "window": "this window"
+    },
+    "pane": {
+      "kind": {
+        "terminal": "Terminal",
+        "chat": "Chat",
+        "browser": "Browser",
+        "simulator": "Simulator",
+        "editor": "Editor"
+      },
+      "pluginPanel": "Plugin panel",
+      "fallbackLabel": "One pane"
+    }
   }
 }

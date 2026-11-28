@@ -100,7 +100,8 @@ const BrowserOverlaySlot = memo(function BrowserOverlaySlot({
   return (
     <div
       style={style}
-      className="relative flex min-h-0 flex-1 flex-col"
+      // isolate: its own stacking context, so a screen share can restrict to this pane.
+      className="relative isolate flex min-h-0 flex-1 flex-col"
       data-browser-overlay-tab-id={browserTab.id}
       onPointerDown={handleFocus}
       onFocusCapture={handleFocus}

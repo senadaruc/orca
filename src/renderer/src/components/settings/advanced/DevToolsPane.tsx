@@ -1,5 +1,5 @@
 import { toast } from 'sonner'
-import { Bell, Info, OctagonX, Sparkles, Trash2 } from 'lucide-react'
+import { Bell, Info, MonitorUp, OctagonX, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '../../ui/button'
 import { Badge } from '../../ui/badge'
 import { SettingsSubsectionHeader } from '../form-controls/SettingsFormControls'
@@ -10,6 +10,7 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store/index'
 import type { AppState } from '@/store/types'
 import { OrcaSignInButton, OrcaSignInWaitNotice } from '../../OrcaSignInProgress'
+import { openScreenSharePicker } from '@/lib/screen-share/screen-share-session'
 
 const LONG_WORKSPACE_NAME = 'feature/dev-toast-layout-with-a-long-workspace-name'
 const DEV_TOAST_DESCRIPTION =
@@ -133,6 +134,40 @@ function showDeleteFailureToast(): void {
     worktreeId: 'dev-toast-worktree',
     worktreeName: LONG_WORKSPACE_NAME
   })
+}
+
+// No transport yet: a capture only feeds the local preview, so the pipeline can be checked.
+function ScreenShareCaptureDevSubsection(): React.JSX.Element {
+  const closeSettingsPage = useAppStore((s) => s.closeSettingsPage)
+  return (
+    <section className="space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <SettingsSubsectionHeader
+          title={translate('auto.components.settings.DevToolsPane.screenShare', 'Screen share')}
+          description={translate(
+            'auto.components.settings.DevToolsPane.screenShareDescription',
+            'Captures this window or one pane into a local preview. Nothing leaves this machine.'
+          )}
+        />
+        <Badge variant="outline" className="mt-0.5">
+          {translate('auto.components.settings.DevToolsPane.devOnly', 'Dev only')}
+        </Badge>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          // Panes are listed from the workspace, which Settings covers.
+          closeSettingsPage()
+          openScreenSharePicker()
+        }}
+      >
+        <MonitorUp className="size-4" />
+        {translate('auto.components.settings.DevToolsPane.screenShareStart', 'Start a capture…')}
+      </Button>
+    </section>
+  )
 }
 
 // Preview Cloud auth under dev environment flags while packaged account switchers remain hidden.
@@ -321,6 +356,8 @@ export function DevToolsPane(): React.JSX.Element {
           ))}
         </div>
       </section>
+
+      <ScreenShareCaptureDevSubsection />
 
       <OrcaCloudDevSubsection />
     </div>

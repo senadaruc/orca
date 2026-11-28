@@ -17,6 +17,7 @@ import { NativeChatResumeOnRestartModal } from '../components/NativeChatResumeRu
 import { StarNagToastHost } from '../components/star-nag/StarNagToastHost'
 import { TelemetryFirstLaunchSurface } from '../components/TelemetryFirstLaunchSurface'
 import { ZoomOverlay } from '../components/ZoomOverlay'
+import { ScreenShareRootSurfaces } from '../components/screen-share/ScreenShareRootSurfaces'
 import { WslMoveDialogHost } from '../components/wsl-move/WslMoveDialog'
 import { MacosUpdateRequirementHost } from '../components/macos-update-requirement/MacosUpdateRequirementHost'
 import { shouldRenderPetOverlay } from '../components/pet/pet-overlay-visibility'
@@ -399,6 +400,8 @@ export const AppRootSurfaces = memo(function AppRootSurfaces(props: {
           <RemoteServerUpdateDialog />
         </OverlayBoundary>
       </Suspense>
+      {/* No error boundary: a capture must never outlive its sharing indicator. */}
+      <ScreenShareRootSurfaces />
     </>
   )
 })

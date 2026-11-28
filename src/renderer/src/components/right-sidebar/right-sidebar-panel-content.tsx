@@ -25,7 +25,8 @@ export function RightSidebarPanelContent({
 }: RightSidebarPanelContentProps): React.JSX.Element {
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      // isolate: a screen share restricts to a plugin panel only as its own stacking context.
+      className={`flex min-h-0 flex-1 flex-col overflow-hidden${isPluginPanelTabKey(effectiveTab) ? ' isolate' : ''}`}
       // `orca plugin shot` captures exactly this rect.
       data-plugin-panel-surface={isPluginPanelTabKey(effectiveTab) ? effectiveTab : undefined}
     >
