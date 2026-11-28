@@ -8,7 +8,10 @@ const CYCLE = '2026-11-14'
 const HOME = { organization_id: 'org-home-1', fingerprint: '8c06b9f0' }
 const WORK = { organization_id: null, fingerprint: '2b822d5a' }
 
-const entry = (identity: object, fields: Record<string, unknown> = {}) => ({
+const entry = (
+  identity: { organization_id: string | null; fingerprint: string },
+  fields: Record<string, unknown> = {}
+) => ({
   ...identity,
   spent: {},
   unknown_runs_by_host: {},

@@ -10,15 +10,9 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { translate } from '@/i18n/i18n'
+import { HostCombobox } from '../host-picker/HostCombobox'
 import type { GrazrPoolSetRequest } from '../../../../shared/grazr-api-types'
 import { GrazrPoolSettingSchema } from '../../../../shared/grazr-pool-fields'
 import type { GrazrPoolOrganizationView } from '../../../../shared/grazr-pool-view'
@@ -168,18 +162,15 @@ export function GrazrCreditEditDialog({
           {organization.hosts.length > 1 && (
             <div className="space-y-1">
               <Label>{translate('grazr.dialog.credits.edit.host', 'Host')}</Label>
-              <Select value={hostKey} onValueChange={pickHost}>
-                <SelectTrigger size="sm" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {organization.hosts.map((host) => (
-                    <SelectItem key={host.hostKey} value={host.hostKey}>
-                      {host.hostLabel}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <HostCombobox
+                value={hostKey}
+                onChange={pickHost}
+                options={organization.hosts.map((member) => ({
+                  id: member.hostKey,
+                  label: member.hostLabel
+                }))}
+                size="sm"
+              />
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">

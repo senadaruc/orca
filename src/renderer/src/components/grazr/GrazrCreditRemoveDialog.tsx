@@ -10,6 +10,9 @@ import {
 } from '@/components/ui/dialog'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { translate } from '@/i18n/i18n'
+import { HostListOverflowNote } from '../host-picker/HostListOverflowNote'
+import { HostListSearchField } from '../host-picker/HostListSearchField'
+import { useBoundedHostRows } from '../host-picker/use-bounded-host-rows'
 import type { GrazrPoolRemoveRequest } from '../../../../shared/grazr-api-types'
 import type { GrazrPoolOrganizationView } from '../../../../shared/grazr-pool-view'
 
@@ -28,6 +31,9 @@ export function GrazrCreditRemoveDialog({
 }): React.JSX.Element {
   const [scope, setScope] = useState(organization.hosts.length > 1 ? ALL_HOSTS : '')
   const single = organization.hosts.length <= 1
+  const rows = useBoundedHostRows(
+    organization.hosts.map((member) => ({ id: member.hostKey, label: member.hostLabel }))
+  )
   const target = single
     ? organization.hosts[0]
     : organization.hosts.find((h) => h.hostKey === scope)
@@ -66,14 +72,16 @@ export function GrazrCreditRemoveDialog({
               <RadioGroupItem value={ALL_HOSTS} />
               {translate('grazr.dialog.credits.remove.allHosts', 'On every host that has it')}
             </label>
-            {organization.hosts.map((host) => (
-              <label key={host.hostKey} className="flex items-center gap-2 text-sm">
-                <RadioGroupItem value={host.hostKey} />
+            {rows.searchable && <HostListSearchField value={rows.query} onChange={rows.setQuery} />}
+            {rows.shown.map((row) => (
+              <label key={row.id} className="flex items-center gap-2 text-sm">
+                <RadioGroupItem value={row.id} />
                 {translate('grazr.dialog.credits.remove.oneHost', 'Only on {{host}}', {
-                  host: host.hostLabel
+                  host: row.label
                 })}
               </label>
             ))}
+            <HostListOverflowNote hiddenCount={rows.hiddenCount} />
           </RadioGroup>
         )}
         <DialogFooter>
