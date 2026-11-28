@@ -263,6 +263,34 @@ export const apiModeSkipped = defineFixture({
       })
     )
 })
+const withoutCli = (host: GrazrPoolHostView, name: string): GrazrPoolHostView => ({
+  ...host,
+  hostKey: `ssh:${name}`,
+  hostLabel: name,
+  host: { kind: 'ssh', sshTargetId: name },
+  local: false,
+  cliInstalled: false
+})
+
+const cliMissing: GrazrPoolView = {
+  ...onlyHere([personal, team]),
+  hosts: [
+    { ...local, cliInstalled: false },
+    withoutCli(remote, 'cloud-dev'),
+    withoutCli(remote, 'cloud-dev2')
+  ]
+}
+
+export const cliMissingOnThreeHosts = defineFixture({ width: 672, render: () => frame(cliMissing) })
+// Radix opens a menu on pointerdown, not click.
+export const cliMissingMenuOpen = defineFixture({
+  width: 672,
+  render: () => frame(cliMissing),
+  interact: (frame) => {
+    const menus = [...frame.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')]
+    menus.at(-1)?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  }
+})
 export const apiModeEngineTooOld = defineFixture({
   width: 672,
   render: () => frame(withApiMode(onlyHere([personal, team]), null))

@@ -1,5 +1,11 @@
-import { Copy } from 'lucide-react'
+import { ChevronDown, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { translate } from '@/i18n/i18n'
 import type { GrazrHostRef } from '../../../../shared/grazr-host'
@@ -115,6 +121,54 @@ function HostNotes({ hosts }: { hosts: readonly GrazrPoolHostView[] }): React.JS
         </li>
       ))}
     </ul>
+  )
+}
+
+// One control however many hosts lack the command, so the run hint keeps its width.
+function CliInstallControl({
+  hosts,
+  busy,
+  onInstall
+}: {
+  hosts: readonly GrazrPoolHostView[]
+  busy: boolean
+  onInstall: (host: GrazrHostRef) => void
+}): React.JSX.Element | null {
+  const [only] = hosts
+  if (only === undefined) {
+    return null
+  }
+  if (hosts.length === 1) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        onClick={() => onInstall(only.host)}
+      >
+        {translate('grazr.dialog.credits.installCli', 'Install the grazr command')}
+      </Button>
+    )
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="sm" disabled={busy}>
+          {translate('grazr.dialog.credits.installCli', 'Install the grazr command')}
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {hosts.map((host) => (
+          <DropdownMenuItem key={host.hostKey} onSelect={() => onInstall(host.host)}>
+            {translate('grazr.dialog.credits.installCliHost', 'On {{host}}', {
+              host: host.hostLabel
+            })}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -242,31 +296,19 @@ export function GrazrCreditPoolPanel({
                 {translate('grazr.dialog.credits.copyCommand', 'Copy command')}
               </TooltipContent>
             </Tooltip>
-            {cliMissing.map((host) => (
-              <Button
-                key={host.hostKey}
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => actions.onInstallCli(host.host)}
-              >
-                {cliMissing.length > 1
-                  ? translate(
-                      'grazr.dialog.credits.installCliOn',
-                      'Install the grazr command on {{host}}',
-                      { host: host.hostLabel }
-                    )
-                  : translate('grazr.dialog.credits.installCli', 'Install the grazr command')}
-              </Button>
-            ))}
+            <CliInstallControl hosts={cliMissing} busy={busy} onInstall={actions.onInstallCli} />
           </div>
           {apiHostView?.apiMode?.enabled !== true && (
             <p className="text-xs text-muted-foreground">
-              {translate(
-                'grazr.dialog.credits.headlessOnly',
-                'Only headless runs use these credits. Interactive sessions stay on your subscription.'
-              )}
+              {showApiMode && apiHostView?.apiMode
+                ? translate(
+                    'grazr.dialog.credits.headlessUntilApiMode',
+                    'Headless runs use these credits. Interactive sessions stay on your subscription until you turn on the switch above.'
+                  )
+                : translate(
+                    'grazr.dialog.credits.headlessOnly',
+                    'Only headless runs use these credits. Interactive sessions stay on your subscription.'
+                  )}
             </p>
           )}
           <p className="text-xs text-muted-foreground">

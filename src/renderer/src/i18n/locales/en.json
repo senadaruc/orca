@@ -173,7 +173,6 @@
         "total": "~{{remaining}} of {{grant}} left",
         "empty": "Claude Max and Ultra plans include monthly API credits that go to one linked Console organization per plan, and they pay only for headless runs (claude -p, the Agent SDK) made with that organization's API key. Add an organization and grazr keeps its key, estimates what is left, and runs headless jobs on the pool with grazr run.",
         "copyCommand": "Copy command",
-        "installCliOn": "Install the grazr command on {{host}}",
         "installCli": "Install the grazr command",
         "headlessOnly": "Only headless runs use these credits. Interactive sessions stay on your subscription.",
         "neverPay": "Credits stop when used up as long as the organization has no purchased credits and auto-reload is off.",
@@ -279,7 +278,9 @@
           "switched": "Sessions use the next organization now",
           "attested": "Confirmed for {{label}}",
           "unattested": "Confirmation withdrawn for {{label}}"
-        }
+        },
+        "installCliHost": "On {{host}}",
+        "headlessUntilApiMode": "Headless runs use these credits. Interactive sessions stay on your subscription until you turn on the switch above."
       }
     },
     "main": {
