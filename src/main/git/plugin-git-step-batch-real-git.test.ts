@@ -87,6 +87,26 @@ describe('runPluginGitSteps', () => {
     }
   )
 
+  it('deletes a pushed handover ref, and answers a missing one as a step, never a throw', async () => {
+    const head = await git(repo, ['rev-parse', 'HEAD'])
+    await git(repo, ['push', '-q', 'origin', `${head}:refs/handover/chh_0123abcd`])
+    const deleted = await runPluginGitSteps({
+      cwd: repo,
+      steps: [{ args: ['push', '--porcelain', '--', 'origin', ':refs/handover/chh_0123abcd'] }]
+    })
+    expect(deleted.completed).toBe(true)
+    await expect(
+      git(bare, ['rev-parse', '--verify', '-q', 'refs/handover/chh_0123abcd'])
+    ).rejects.toThrow()
+
+    const missing = await runPluginGitSteps({
+      cwd: repo,
+      steps: [{ args: ['push', '--', 'origin', ':refs/handover/chh_0123abcd'] }]
+    })
+    // git reports deleting a missing ref as a remote warning, not a failure.
+    expect(missing.steps.map((step) => step.subcommand)).toEqual(['push'])
+  })
+
   it('commits a capture as Orca Handover where git has no identity', async () => {
     await git(repo, ['config', '--unset', 'user.name'])
     await git(repo, ['config', '--unset', 'user.email'])

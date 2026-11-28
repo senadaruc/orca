@@ -110,10 +110,17 @@ export function checkPush(rest: readonly string[]): string | null {
   if (parsed.refspecs.length === 0) {
     return 'push needs an explicit refspec'
   }
+  // Deleting is one handover ref alone: `:<ref>`, never beside a commit refspec.
+  if (parsed.refspecs.some((refspec) => refspec.startsWith(':'))) {
+    const [deleted, ...more] = parsed.refspecs
+    return more.length === 0 && isPluginHandoverRef(deleted.slice(1))
+      ? null
+      : 'push deletes one refs/handover/<name> or refs/heads/handover/<name> alone, as :<ref>'
+  }
   for (const refspec of parsed.refspecs) {
     const [source, destination, extra] = refspec.split(':')
     if (extra !== undefined || !source || !COMMIT_ID.test(source)) {
-      return 'push sends one commit id to one ref, never forced or deleting'
+      return 'push sends a commit id to a handover ref, never forced'
     }
     if (!destination || !isPluginHandoverRef(destination)) {
       return 'push may create only refs/handover/<name> or refs/heads/handover/<name>'

@@ -81,7 +81,6 @@ describe('checkPluginGitStep', () => {
   it('lets push create handover refs only, never force, delete or move other refs', () => {
     expect(allowed(['push', '--force', '--', 'origin', `${SHA}:refs/handover/abc`])).toBe(false)
     expect(allowed(['push', '--', 'origin', `+${SHA}:refs/handover/abc`])).toBe(false)
-    expect(allowed(['push', '--', 'origin', `:refs/handover/abc`])).toBe(false)
     expect(allowed(['push', '--', 'origin', `${SHA}:refs/heads/main`])).toBe(false)
     expect(allowed(['push', '--', 'origin', `HEAD:refs/handover/abc`])).toBe(false)
     expect(allowed(['push', '--', 'origin'])).toBe(false)
@@ -203,5 +202,26 @@ describe('checkPluginGitStep', () => {
       '-m',
       'handover h_1'
     ])
+  })
+
+  it('lets push delete exactly one handover ref, as :<ref>', () => {
+    expect(allowed(['push', '--porcelain', '--', 'origin', ':refs/handover/chh_0123abcd'])).toBe(
+      true
+    )
+    expect(allowed(['push', 'origin', ':refs/heads/handover/chh_0123abcd'])).toBe(true)
+    for (const refused of [
+      ['push', '--', 'origin', ':refs/heads/main'],
+      ['push', '--', 'origin', ':refs/Heads/Main'],
+      ['push', '--', 'origin', ':refs/handover/../x'],
+      ['push', '--', 'origin', ':refs/handover/a', ':refs/handover/b'],
+      ['push', '--', 'origin', ':refs/handover/a', `${SHA}:refs/handover/b`],
+      ['push', '--', 'origin', `${SHA}:refs/handover/b`, ':refs/handover/a'],
+      ['push', '--delete', 'origin', 'refs/handover/chh_0123abcd'],
+      ['push', '--force', '--', 'origin', ':refs/handover/chh_0123abcd'],
+      ['push', '--mirror', '--', 'origin', ':refs/handover/chh_0123abcd'],
+      ['push', '--prune', '--', 'origin', ':refs/handover/chh_0123abcd']
+    ]) {
+      expect(allowed(refused)).toBe(false)
+    }
   })
 })
