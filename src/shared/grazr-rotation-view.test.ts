@@ -729,7 +729,7 @@ describe('per-model windows in the view', () => {
     a.updated = NOW.getTime() / 1000 - 8 * 86_400
     const [row, other] = buildGrazrRotationView(report, 'weekly', NOW, ZONE).rows
     expect(row).toMatchObject({
-      plan: 'Max 20x',
+      plan: 'Ultra',
       organization: 'Imperum',
       readingFrom: '1 wk. ago'
     })

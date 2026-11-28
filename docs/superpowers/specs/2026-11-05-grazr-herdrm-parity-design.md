@@ -28,7 +28,7 @@ The vendored engine (`resources/grazr/engine`, `0.4.7+senad.6`) is replaced by t
 
 `set ACCOUNTS <names…>` already exists (validates enrolled names, refuses duplicates, prints `ACCOUNTS=…`). The HerdrM "needs update" marker `can be set this way` is what an older engine prints.
 
-Orca's `grazr-status-report.ts` gains: `changed_at` (number | null), per account `plan` (`{type, tier, seat_tier}` → a label like HerdrM's `GrazrPlan.label`: "Max 20x", "Team 5x", "Pro"), `organization`, `updated` (epoch seconds). Still lenient: a missing field takes its empty value.
+Orca's `grazr-status-report.ts` gains: `changed_at` (number | null), per account `plan` (`{type, tier, seat_tier}` → a label like HerdrM's `GrazrPlan.label`: "Ultra", "Team 5x", "Pro"), `organization`, `updated` (epoch seconds). Still lenient: a missing field takes its empty value.
 
 ## 1. Per-model windows (UI only once the engine reports them)
 

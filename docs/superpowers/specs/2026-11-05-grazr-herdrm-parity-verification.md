@@ -45,7 +45,7 @@ deployed, the dialog offers the update to fork.13).
 - Week view: outer ring plus one inner Fable ring per segment, legend
   "Outer ring: all models · inner: Fable", centre "69% left" with the line
   "Fable 76% left" under it. 5h view: no inner ring, no legend, no model line.
-- Each row: plan badge (`Max 20x`, `Team 5x`), organization under the email
+- Each row: plan badge (`Ultra`, `Team 5x`), organization under the email
   where it is not the default "<name>'s Organization", one bar per window
   (`5h`, `Week`, `Fable week`) with percent and reset time, green/orange/red by
   tone, and "Reading from 6 hr. ago" / "just now".

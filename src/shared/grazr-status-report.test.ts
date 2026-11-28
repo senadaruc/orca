@@ -211,11 +211,18 @@ describe('parseGrazrStatusReport', () => {
     expect(grazrPlanLabel({ type: 'claude_pro', tier: null, seat_tier: null })).toBe('Pro')
     expect(
       grazrPlanLabel({ type: 'claude_max', tier: 'default_claude_max_20x', seat_tier: null })
-    ).toBe('Max 20x')
+    ).toBe('Ultra')
+    expect(
+      grazrPlanLabel({ type: 'claude_max', tier: null, seat_tier: 'default_claude_max_20x' })
+    ).toBe('Ultra')
+    expect(grazrPlanLabel({ type: 'claude_ultra', tier: null, seat_tier: null })).toBe('Ultra')
+    expect(
+      grazrPlanLabel({ type: 'claude_max', tier: 'default_claude_max_5x', seat_tier: null })
+    ).toBe('Max 5x')
     expect(
       grazrPlanLabel({
         type: 'claude_team',
-        tier: 'default_claude_max_20x',
+        tier: 'default_claude_team_10x',
         seat_tier: 'default_claude_max_5x'
       })
     ).toBe('Team 5x')

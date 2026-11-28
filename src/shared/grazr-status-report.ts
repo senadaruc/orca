@@ -174,8 +174,22 @@ function multiplierOf(tier: string | null): string | null {
   return last !== undefined && /^\d+x$/.test(last) ? last : null
 }
 
-/** "Pro", "Max 20x", "Team 5x": the plan with its usage multiplier, the seat's own before the organization's. */
+// Mirrors is_ultra in the engine: Max 20x was renamed Ultra, and its plan type may itself say ultra.
+function isUltraPlan(plan: GrazrPlan): boolean {
+  const lower = (value: string | null): string => value?.toLowerCase() ?? ''
+  const { type, tier, seat_tier: seatTier } = plan
+  return (
+    lower(tier).endsWith('max_20x') ||
+    lower(seatTier).endsWith('max_20x') ||
+    [type, tier, seatTier].some((value) => lower(value).includes('ultra'))
+  )
+}
+
+/** "Pro", "Ultra" (formerly Max 20x), "Team 5x": the plan with its usage multiplier, the seat's own before the organization's. */
 export function grazrPlanLabel(plan: GrazrPlan): string {
+  if (isUltraPlan(plan)) {
+    return 'Ultra'
+  }
   const name =
     PLAN_NAMES[plan.type] ??
     plan.type
