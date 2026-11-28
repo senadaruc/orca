@@ -1,15 +1,17 @@
+import { posix, win32 } from 'node:path'
 import { encodeClaudeProjectPath } from '../ai-vault/scanners/claude/claude-project-dir-encoding'
 import {
-  travellingClaudeTranscriptLines,
+  travellingClaudeTranscriptEntries,
   type ClaudeTranscriptEntry
 } from './claude-handover-transcript-lines'
 
-const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PATH_CHAR = 'A-Za-z0-9._-'
+/** Far above what 25 MiB of real Claude lines holds; bounds the work a crafted file can ask. */
+export const CLAUDE_HANDOVER_TRANSCRIPT_MAX_LINES = 500_000
+const MAX_DEPTH = 256
 
 export class ClaudeHandoverTranscriptError extends Error {}
-
-type TranscriptLine = { text: string; entry: ClaudeTranscriptEntry }
 
 function isJsonObject(value: unknown): value is ClaudeTranscriptEntry {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -25,56 +27,62 @@ function parseLine(text: string): ClaudeTranscriptEntry | null {
 }
 
 /** Every line as a JSON object; `strict` refuses one that is not, else it is skipped. */
-function parseTranscript(raw: string, strict: boolean): TranscriptLine[] {
-  const lines: TranscriptLine[] = []
+function parseTranscript(raw: string, strict: boolean): ClaudeTranscriptEntry[] {
+  const entries: ClaudeTranscriptEntry[] = []
   let number = 0
   for (const text of raw.split('\n').map((line) => line.trim())) {
     number += 1
+    if (strict && number > CLAUDE_HANDOVER_TRANSCRIPT_MAX_LINES) {
+      throw new ClaudeHandoverTranscriptError(`over ${CLAUDE_HANDOVER_TRANSCRIPT_MAX_LINES} lines`)
+    }
     const entry = text ? parseLine(text) : null
     if (entry) {
-      lines.push({ text, entry })
+      entries.push(entry)
     } else if (text && strict) {
       throw new ClaudeHandoverTranscriptError(`line ${number} is not a JSON object`)
     }
   }
-  return lines
+  return entries
+}
+
+/** One JSON line per entry: duplicate keys collapse to the value every check saw. */
+function transcriptText(entries: readonly ClaudeTranscriptEntry[]): string {
+  return entries.length > 0 ? `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n` : ''
 }
 
 /**
  * A Claude transcript fit to hand to someone else: only the conversation travels (see
- * `travellingClaudeTranscriptLines`), never the account, its spend or the session's set-up. A
- * line that does not parse is dropped too: the copy may catch Claude mid-write.
+ * `travellingClaudeTranscriptEntries`), never the account, its spend or the session's set-up.
+ * A line that does not parse is dropped too: the copy may catch Claude mid-write.
  */
 export function sanitizeClaudeHandoverTranscript(raw: string): {
   text: string
   cwd: string | null
   version: string | null
 } {
-  const kept = travellingClaudeTranscriptLines(parseTranscript(raw, false))
+  const kept = travellingClaudeTranscriptEntries(parseTranscript(raw, false))
   let cwd: string | null = null
   let version: string | null = null
-  for (const { entry } of kept) {
+  for (const entry of kept) {
     cwd ??= typeof entry.cwd === 'string' && entry.cwd ? entry.cwd : null
     version = typeof entry.version === 'string' && entry.version ? entry.version : version
   }
-  return {
-    text: kept.length > 0 ? `${kept.map((line) => line.text).join('\n')}\n` : '',
-    cwd,
-    version
-  }
+  return { text: transcriptText(kept), cwd, version }
 }
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** `text` as it reads inside a JSON string. */
-function jsonStringBody(text: string): string {
-  return JSON.stringify(text).slice(1, -1)
-}
-
-function isFilesystemRoot(path: string): boolean {
-  return /^(\/+|[A-Za-z]:[\\/]*)$/.test(path)
+/** An absolute, normalised folder at least two names deep, so a replace hits only that folder. */
+function isMovableFolder(path: string): boolean {
+  const flavour = /^[A-Za-z]:\\/.test(path) ? win32 : posix
+  return (
+    flavour.isAbsolute(path) &&
+    flavour.normalize(path) === path &&
+    !path.endsWith(flavour.sep) &&
+    path.split(flavour.sep).filter(Boolean).length >= (flavour === win32 ? 3 : 2)
+  )
 }
 
 /** One occurrence of `literal` standing alone: not part of a longer name or path segment. */
@@ -82,44 +90,65 @@ function standalone(literal: string, nameChars: string): RegExp {
   return new RegExp(`(?<![${nameChars}])${escapeRegExp(literal)}(?![${nameChars}])`, 'g')
 }
 
+/** `entry` with `move` applied to every string value at any depth; keys are never touched. */
+function mapStrings(value: unknown, move: (text: string) => string, depth = 0): unknown {
+  if (depth > MAX_DEPTH) {
+    throw new ClaudeHandoverTranscriptError(`a line nests deeper than ${MAX_DEPTH}`)
+  }
+  if (typeof value === 'string') {
+    return move(value)
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => mapStrings(item, move, depth + 1))
+  }
+  if (isJsonObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, mapStrings(item, move, depth + 1)])
+    )
+  }
+  return value
+}
+
 /**
  * A received transcript moved to its new home: the session id replaced by the new one, the
  * sender's working folder by the receiver's (so the resumed agent edits the receiver's files),
- * and the auto-memory folder named after the new one. Every line must be a JSON object; only the
- * conversation is kept, as on export.
+ * and the auto-memory folder named after the new one. Every line must be a JSON object. Only
+ * string values change, never keys, and the conversation filter runs on the moved lines, so
+ * nothing the move produces escapes it.
  */
 export function rewriteClaudeHandoverTranscript(
   raw: string,
   move: { sourceSessionId: string; sessionId: string; sourceCwd: string; cwd: string }
 ): string {
-  if (!SESSION_ID.test(move.sourceSessionId) || !SESSION_ID.test(move.sessionId)) {
-    throw new ClaudeHandoverTranscriptError('session ids must be letters, digits, - or _')
+  if (!UUID.test(move.sourceSessionId) || !UUID.test(move.sessionId)) {
+    throw new ClaudeHandoverTranscriptError('session ids must be UUIDs')
   }
-  if (isFilesystemRoot(move.sourceCwd) || isFilesystemRoot(move.cwd)) {
-    throw new ClaudeHandoverTranscriptError('a working folder cannot be a filesystem root')
+  if (!isMovableFolder(move.sourceCwd) || !isMovableFolder(move.cwd)) {
+    throw new ClaudeHandoverTranscriptError(
+      'working folders must be absolute, normalised and at least two folders deep'
+    )
   }
   const sessionPattern = standalone(move.sourceSessionId, 'A-Za-z0-9_-')
-  const cwdPattern = standalone(jsonStringBody(move.sourceCwd), PATH_CHAR)
-  const cwdReplacement = jsonStringBody(move.cwd)
-  // `projects/<slug>/memory` with either separator as JSON spells it.
+  const cwdPattern = standalone(move.sourceCwd, PATH_CHAR)
+  // `projects/<slug>/memory` with either separator.
   const memoryPattern = new RegExp(
-    `(projects(?:/|\\\\\\\\))${escapeRegExp(encodeClaudeProjectPath(move.sourceCwd))}(?=(?:/|\\\\\\\\)memory(?![${PATH_CHAR}]))`,
+    `(projects[/\\\\])${escapeRegExp(encodeClaudeProjectPath(move.sourceCwd))}(?=[/\\\\]memory(?![${PATH_CHAR}]))`,
     'g'
   )
   const memorySlug = encodeClaudeProjectPath(move.cwd)
-  // Untrusted: it comes from another person, so it is filtered again however it was made.
-  const lines = travellingClaudeTranscriptLines(parseTranscript(raw, true)).map(({ text }) => {
-    const moved = text
+  const moveText = (text: string) =>
+    text
       .replace(sessionPattern, move.sessionId)
-      .replace(cwdPattern, () => cwdReplacement)
+      .replace(cwdPattern, () => move.cwd)
       .replace(memoryPattern, (_match, prefix: string) => `${prefix}${memorySlug}`)
-    if (!parseLine(moved)) {
-      throw new ClaudeHandoverTranscriptError('a line did not survive the move')
-    }
-    return moved
+  const moved = parseTranscript(raw, true).map((entry) => {
+    const result = mapStrings(entry, moveText)
+    return isJsonObject(result) ? result : entry
   })
-  if (lines.length === 0) {
+  // Untrusted: it comes from another person, so it is filtered again however it was made.
+  const kept = travellingClaudeTranscriptEntries(moved)
+  if (kept.length === 0) {
     throw new ClaudeHandoverTranscriptError('the transcript holds no conversation')
   }
-  return `${lines.join('\n')}\n`
+  return transcriptText(kept)
 }

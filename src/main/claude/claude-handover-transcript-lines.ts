@@ -52,13 +52,14 @@ const CONVERSATION_SYSTEM_SUBTYPES: ReadonlySet<string> = new Set([
   'model_refusal_no_fallback'
 ])
 
-// Account ids, and the sender's permission mode, wherever a kept line carries them.
+// Account ids, and the sender's permission mode and how it decided a tool use, on kept lines.
 const CONTROL_KEYS = [
   'accountUuid',
   'organizationUuid',
   'ownerAccountUuid',
   'ownerOrganizationUuid',
-  'permissionMode'
+  'permissionMode',
+  'permissionDecision'
 ] as const
 
 // Links a dropped line may be the target of.
@@ -90,48 +91,59 @@ function uuidOf(entry: ClaudeTranscriptEntry, key: string): string | null {
   return typeof value === 'string' && value ? value : null
 }
 
+/** Each dropped line's nearest kept ancestor, resolved once per line (null at a chain's root). */
+function keptAncestors(droppedParent: ReadonlyMap<string, string | null>) {
+  const resolved = new Map<string, string | null>()
+  return (uuid: string): string | null => {
+    const path = new Set<string>()
+    let current: string | null = uuid
+    while (current !== null && droppedParent.has(current) && !resolved.has(current)) {
+      // A cycle of dropped lines leads nowhere kept.
+      if (path.has(current)) {
+        current = null
+        break
+      }
+      path.add(current)
+      current = droppedParent.get(current) ?? null
+    }
+    const answer: string | null =
+      current !== null && resolved.has(current) ? (resolved.get(current) ?? null) : current
+    for (const step of path) {
+      resolved.set(step, answer)
+    }
+    return answer
+  }
+}
+
 /**
- * The lines that travel, each as written unless it lost a control key or a link to a dropped
- * line; a link to a dropped line moves to that line's own parent, so the chain stays whole.
+ * The entries that travel, without control keys; a link to a dropped line moves to its nearest
+ * kept ancestor, so the chain stays whole.
  */
-export function travellingClaudeTranscriptLines(
-  lines: readonly { text: string; entry: ClaudeTranscriptEntry }[]
-): { text: string; entry: ClaudeTranscriptEntry }[] {
+export function travellingClaudeTranscriptEntries(
+  entries: readonly ClaudeTranscriptEntry[]
+): ClaudeTranscriptEntry[] {
   const droppedParent = new Map<string, string | null>()
-  for (const { entry } of lines) {
+  for (const entry of entries) {
     const uuid = uuidOf(entry, 'uuid')
     if (uuid && !travels(entry)) {
       droppedParent.set(uuid, uuidOf(entry, 'parentUuid'))
     }
   }
-  const keptAncestor = (uuid: string): string | null => {
-    let current: string | null = uuid
-    const seen = new Set<string>()
-    while (current !== null && droppedParent.has(current) && !seen.has(current)) {
-      seen.add(current)
-      current = droppedParent.get(current) ?? null
-    }
-    return current !== null && droppedParent.has(current) ? null : current
-  }
-  return lines.flatMap((line) => {
-    if (!travels(line.entry)) {
+  const keptAncestor = keptAncestors(droppedParent)
+  return entries.flatMap((original) => {
+    if (!travels(original)) {
       return []
     }
-    const relinked = LINK_KEYS.filter((key) => {
-      const target = uuidOf(line.entry, key)
-      return target !== null && droppedParent.has(target)
-    })
-    const stripped = CONTROL_KEYS.filter((key) => key in line.entry)
-    if (relinked.length === 0 && stripped.length === 0) {
-      return [line]
-    }
-    const entry = { ...line.entry }
-    for (const key of stripped) {
+    const entry = { ...original }
+    for (const key of CONTROL_KEYS) {
       delete entry[key]
     }
-    for (const key of relinked) {
-      entry[key] = keptAncestor(uuidOf(line.entry, key) ?? '')
+    for (const key of LINK_KEYS) {
+      const target = uuidOf(original, key)
+      if (target !== null && droppedParent.has(target)) {
+        entry[key] = keptAncestor(target)
+      }
     }
-    return [{ text: JSON.stringify(entry), entry }]
+    return [entry]
   })
 }
