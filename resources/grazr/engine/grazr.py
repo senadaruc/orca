@@ -46,7 +46,7 @@ Config = namedtuple(
 Runtime = namedtuple("Runtime", "paths store state_dir config")
 
 # Reported by `status --json`.
-VERSION = "0.4.7+fork.25"
+VERSION = "0.4.7+fork.26"
 
 DEFAULT_CONFIG = """\
 # Rotate when a limit group has less than this percent left.
@@ -1669,7 +1669,7 @@ def _dispatch(argv):
         "statusline": statusline, "decide": decide, "install": install, "uninstall": uninstall,
         "status": status, "enrol": enrol, "swap": swap, "tag": tag, "failure": failure,
         "refresh": refresh, "pins-install": pins_install, "pins-uninstall": pins_uninstall,
-        "notices-drain": notices_drain, "cost": cost_hook,
+        "notices-drain": notices_drain, "cost": cost_hook, "session-cost": session_cost,
     }
     command = argv[1] if len(argv) > 1 else ""
     if command == "org":
@@ -3360,8 +3360,8 @@ def _api_settle(runtime, data, now, notices, refused=False):
         except (RuntimeError, OSError) as error:
             body = "API credits used up, but settings.json could not be put back (%s). Run: grazr api-mode off" % error
         else:
+            _api_close_sessions(state_dir, data, state, now)
             state.update(enabled=False, since=None)
-            apimode.forget_sessions(state_dir)
             body = "API credits used up, back on %s" % _subscription_name(paths)
         if state["active"] is not None:
             state.update(previous=state["active"], active=None, rotated_at=orgs.iso(now))
@@ -3472,6 +3472,62 @@ def _api_cost(runtime, payload, now=None):
         if not _logged_last(state_dir, line):
             _log(state_dir, now, line)
     _post(state_dir, notices, now)
+
+
+SESSION_COST_USAGE = 'usage: grazr.py session-cost < {"session_id": ID, "total_cost_usd": USD}'
+# Far above any payload of the two fields, so a client cannot make the engine read without end.
+SESSION_COST_LIMIT = 4096
+
+
+def session_cost(runtime=None, payload=None, now=None):
+    """`session-cost`: a stream-json client (Orca's chats) passes on stdin the
+    cumulative total_cost_usd of the `result` message that ended a session's
+    turn, which Claude Code writes to the transcript only as the process
+    ends. In API mode that books the session's spend now, so the rotation
+    sees it while the session runs; a repeat books nothing. Prints nothing;
+    2 for a payload it cannot read, else 0, booked or not."""
+    if payload is None:
+        try:
+            payload = sys.stdin.read(SESSION_COST_LIMIT + 1)
+        except (OSError, ValueError):
+            payload = ""
+    sent = apimode.stream_payload(payload) if len(payload) <= SESSION_COST_LIMIT else None
+    if sent is None:
+        print(SESSION_COST_USAGE, file=sys.stderr)
+        return 2
+    if not _api_mode_on_here(runtime.state_dir if runtime else _state_dir()):
+        return 0
+    runtime = runtime or _runtime()
+    state_dir = runtime.state_dir
+    now = now or datetime.now(timezone.utc)
+    session, cost = sent
+    notices = []
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            with orgs.changing(state_dir, now) as data:
+                state = apimode.mode(data)
+                if not state["enabled"]:
+                    return 0
+                sessions = apimode.load_sessions(state_dir, now)
+                _ledger(state_dir, apimode.book_stream(data, state, sessions, session, cost, now), now)
+                _ledger(state_dir, apimode.settle_sessions(data, state, sessions, now, skip=session), now)
+                apimode.save_sessions(state_dir, sessions)
+                _api_settle(runtime, data, now, notices)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+            line = "API mode: could not book the session's spend (%s)" % type(error).__name__
+            if not _logged_last(state_dir, line):
+                _log(state_dir, now, line)
+        _post(state_dir, notices, now)
+    return 0
+
+
+def _api_close_sessions(state_dir, data, state, now):
+    """As API mode goes off, under the pool's lock: book what the session
+    records know, figures the transcripts gained and turns still waiting as
+    unknown runs, then forget them; once off, no hook notes a turn."""
+    sessions = apimode.load_sessions(state_dir, now)
+    _ledger(state_dir, apimode.settle_sessions(data, state, sessions, now, final=True), now)
+    apimode.forget_sessions(state_dir)
 
 
 def _api_settle_sessions(state_dir, now):
@@ -3777,9 +3833,11 @@ def _api_turn_off(runtime, now):
         state = apimode.mode(data)
         lines = claude.uninstall_key_helper(paths.config_dir, _backup_path(state_dir), _cost_command(state_dir))
         if state["enabled"]:
+            _api_close_sessions(state_dir, data, state, now)
             state.update(enabled=False, since=None)
             apimode.keep(data, state)
-    apimode.forget_sessions(state_dir)
+        else:
+            apimode.forget_sessions(state_dir)
     return ["API mode off: interactive sessions are back on %s, and its rotation resumes"
             % _subscription_name(paths)] + lines
 

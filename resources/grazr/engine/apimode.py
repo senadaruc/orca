@@ -23,8 +23,11 @@ when the session's process ends (and at /clear, and on a resume, which
 restores the total from it). Headless `claude -p` and stream-json SDK
 sessions run no status line, so for them the Stop, SessionStart and
 SessionEnd hooks note which organization each turn ran on and book the
-transcript's figure when it appears, split over those turns. Both paths
-share one baseline per session, so neither books what the other did.
+transcript's figure when it appears, split over those turns. A stream-json
+client that reads the `result` message each turn ends with (Orca's chats)
+can pass its total_cost_usd, the same running figure, to `session-cost`,
+which books it at once instead of when the process ends. All three paths
+share one baseline per session, so none books what another did.
 """
 
 import json
@@ -43,7 +46,8 @@ USER, AUTO = "user", "auto"
 ENTERED_BY = (USER, AUTO)
 
 # Beside orgs.json, in the pool's owner-only directory.
-# {session id: {org, last_cost_usd, updated_at, unknown, statusline, transcript, scanned, pending, ended_at}}
+# {session id: {org, last_cost_usd, updated_at, unknown, statusline, transcript, scanned, pending, ended_at,
+#  started_at}}
 SESSIONS = "api-sessions.json"
 BACKUP = "api-mode-backup.json"  # what `api-mode on` changed in settings.json, for `off`
 SESSION_KEEP = timedelta(days=7)
@@ -53,6 +57,8 @@ ENDED_GRACE = timedelta(minutes=10)
 STOP, SESSION_START, SESSION_END = "Stop", "SessionStart", "SessionEnd"
 # A process that starts on a session; "clear" starts a new session id, "compact" keeps the process.
 NEW_PROCESS = ("startup", "resume")
+# Above any session's real running total; a figure past it is a client's mistake.
+STREAM_COST_CEILING = 1000000
 
 TTL_ENV = "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"
 TTL_MS = 60000
@@ -286,6 +292,8 @@ def book_hook(data, state, sessions, event, session, transcript, source, now):
     elif event == SESSION_START and source in NEW_PROCESS:
         booked += _book_unknown(data, entry, now)
         entry.pop("ended_at", None)
+        # A process begun in API mode: its running total holds no subscription spend.
+        entry["started_at"] = orgs.iso(now)
     elif event == SESSION_END and _pending(entry):
         if not entry.get("transcript") or not os.path.exists(entry["transcript"]):
             booked += _book_unknown(data, entry, now)
@@ -296,11 +304,54 @@ def book_hook(data, state, sessions, event, session, transcript, source, now):
     return [found + (session,) for found in booked]
 
 
-def settle_sessions(data, state, sessions, now, skip=None):
+def stream_payload(payload):
+    """(session id, cumulative cost) of what a stream-json client sends to
+    `session-cost`, {"session_id": ID, "total_cost_usd": USD}, or None."""
+    try:
+        sent = json.loads(payload)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(sent, dict):
+        return None
+    session = sent.get("session_id")
+    if not isinstance(session, str) or not 0 < len(session) <= 200 or not session.isprintable():
+        return None
+    cost = sent.get("total_cost_usd")
+    if not isinstance(cost, (int, float)) or isinstance(cost, bool) or not 0 <= cost < STREAM_COST_CEILING:
+        return None
+    return session, orgs.exact(cost)
+
+
+def book_stream(data, state, sessions, session, cost, now):
+    """A session's cumulative cost as the `result` message that ended its
+    last turn gave it: the figure its transcript gets only when the process
+    ends. It books what the figure adds to the session's baseline as the
+    transcript's figure would, split over the turns waiting for it, and
+    moves the baseline, so that later figure, or the status line's, books
+    only what came after. Only a session whose hooks ran in API mode is
+    booked: one they never noted ran on no key of the pool. A figure at or
+    below the baseline (a repeat, or one sent late) books and moves nothing.
+    Returns what book_hook does."""
+    entry = sessions.get(session)
+    if not isinstance(entry, dict) or not entry or entry.get("statusline"):
+        return []
+    last = _amount(entry.get("last_cost_usd"))
+    if last is not None and cost <= last:
+        return []
+    started = orgs.parse_time(entry.get("started_at"))
+    start_ms = started.timestamp() * 1000 if started is not None else None
+    booked = _book_figure(data, state, entry, (cost, start_ms), now, source="stream")
+    entry["updated_at"] = orgs.iso(now)
+    return [found + (session,) for found in booked]
+
+
+def settle_sessions(data, state, sessions, now, skip=None, final=False):
     """Every other session with turns waiting: book a figure its transcript
     gained since the last look; with none ENDED_GRACE after its SessionEnd,
-    or when unseen for SESSION_KEEP, book the turns as unknown. Returns what
-    book_hook does."""
+    or when unseen for SESSION_KEEP, book the turns as unknown. `final`, as
+    API mode goes off and the records with it, books them as unknown at once:
+    a session still running has no later figure for them that is the pool's
+    alone. Returns what book_hook does."""
     booked = []
     for session in sorted(sessions):
         entry = sessions[session]
@@ -312,7 +363,8 @@ def settle_sessions(data, state, sessions, now, skip=None):
         else:
             ended = orgs.parse_time(entry.get("ended_at"))
             seen = orgs.parse_time(entry.get("updated_at"))
-            stale = (ended is not None and now - ended >= ENDED_GRACE) or seen is None or now - seen >= SESSION_KEEP
+            stale = final or (ended is not None and now - ended >= ENDED_GRACE) or seen is None \
+                or now - seen >= SESSION_KEEP
             found = _book_unknown(data, entry, now) if stale else []
         booked += [one + (session,) for one in found]
     for session in [name for name, entry in sessions.items() if not _pending(entry)]:
@@ -363,14 +415,15 @@ def read_figure(entry, session):
     return found
 
 
-def _book_figure(data, state, entry, figure, now, baseline=False):
+def _book_figure(data, state, entry, figure, now, baseline=False, source="transcript"):
     """Book what a figure adds to the session's baseline, split over the
     organizations of the turns waiting for it by their number of turns, or
     to the one it last spent when none is waiting. With no baseline yet, a
     session that began after API mode came on is booked from zero; one that
     began before carried subscription spend, so its figure is only the
     baseline, and so is one that went down. Waiting turns that no delta
-    covers are booked as unknown."""
+    covers are booked as unknown. `source` names the ledger lines, with
+    "-split" when the figure is shared."""
     cost, start_ms = figure
     last = _amount(entry.get("last_cost_usd"))
     if last is not None:
@@ -386,10 +439,10 @@ def _book_figure(data, state, entry, figure, now, baseline=False):
         return _book_unknown(data, entry, now)
     booked = []
     shares = _shares(data, state, entry, delta) if delta > 0 else []
-    source = "transcript" if len(shares) == 1 else "transcript-split"
+    label = source if len(shares) == 1 else source + "-split"
     for record, usd in shares:
         orgs.book(data, record, usd, now)
-        booked.append((record, usd, source))
+        booked.append((record, usd, label))
     entry.pop("pending", None)
     entry.pop("ended_at", None)
     return booked
