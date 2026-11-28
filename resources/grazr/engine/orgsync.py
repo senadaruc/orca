@@ -17,7 +17,9 @@ host's own name for it. An import keeps the exporting host's record id when
 it is free here, so a moved organization has the same id on both.
 
 API mode (`api_mode` in orgs.json, see apimode.py) is each host's own: no
-document carries it, and an `api_mode` in one is ignored.
+document carries it, and an `api_mode` in one is ignored. So is the
+attestation of no purchased credits (`auto_reload_attested_at`): the user
+states it on each host, so another host can neither grant nor clear it.
 """
 
 import itertools
@@ -238,7 +240,6 @@ def check_export(text, check_key):
             "grant_usd": _amount(item, "grant_usd", where, required=True),
             "reserve_usd": _amount(item, "reserve_usd", where),
             "renews_day": _day(item, "renews_day", where, required=True),
-            "auto_reload_attested_at": _time(item, "auto_reload_attested_at", where),
             "enabled": enabled,
         })
         entries.append(entry)
@@ -261,7 +262,6 @@ def export_entry(data, record, key, account, now):
         "renews_day": record["renews_day"],
         "adjust_usd": orgs.stored(record.get("adjust_usd") or 0),
         "reconciled_at": record.get("reconciled_at"),
-        "auto_reload_attested_at": record.get("auto_reload_attested_at"),
         "enabled": bool(record.get("enabled", True)),
         "spent": orgs.spent_cycles(record, now),
         "unknown_runs": orgs.unknown_cycles(data, record, now),
@@ -357,7 +357,6 @@ def import_organizations(data, entries, now, put_key, account_of):
             if entry["reserve_usd"] is not None:
                 record["reserve_usd"] = orgs.stored(entry["reserve_usd"])
             record["enabled"] = entry["enabled"]
-            record["auto_reload_attested_at"] = entry["auto_reload_attested_at"]
             record["settings_updated_at"] = entry["settings_updated_at"]
             _link(data, record, entry, account_of, notes, created=False)
         orgs.fold(data, record, entry, now, settings=False)
@@ -384,7 +383,6 @@ def _create(data, entry, now, put_key, account_of, notes):
         record["reserve_usd"] = orgs.stored(entry["reserve_usd"])
     record.update({
         "enabled": entry["enabled"],
-        "auto_reload_attested_at": entry["auto_reload_attested_at"],
         "settings_updated_at": entry["settings_updated_at"],
         # Nothing of this host's own is here yet, so every host's count is taken as it came.
         "spent": {cycle: dict(hosts) for cycle, hosts in entry["spent"].items()},

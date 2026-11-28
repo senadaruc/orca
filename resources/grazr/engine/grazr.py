@@ -44,7 +44,7 @@ Config = namedtuple(
 Runtime = namedtuple("Runtime", "paths store state_dir config")
 
 # Reported by `status --json`.
-VERSION = "0.4.7+fork.23"
+VERSION = "0.4.7+fork.24"
 
 DEFAULT_CONFIG = """\
 # Rotate when a limit group has less than this percent left.
@@ -2910,8 +2910,8 @@ def _describe_organization(row):
 
 
 _ON, _OFF = ("1", "on", "yes", "true"), ("0", "off", "no", "false")
-# What `org import` carries over when the exporting host set it last.
-SETTINGS = ("grant", "renews-day", "reserve", "account", "enabled", "attested")
+# What `org import` carries over when the exporting host set it last. Not the attestation: each host's own.
+SETTINGS = ("grant", "renews-day", "reserve", "account", "enabled")
 
 
 def org_set(runtime=None, label=None, field=None, value=None, now=None):
