@@ -13,6 +13,8 @@ import { agentModelCatalogStore } from '../../../native-chat/agent-model-catalog
 import { agentSessionAttachmentStoreRoot } from '../../../native-chat/agent-session-attachments/agent-session-attachment-references'
 import { restoreJournal } from '../../../native-chat/agent-session-journal/replay/journal-open'
 import { createStructuredClaudeRuntimeAdapter } from './structured-claude-runtime-adapter'
+import { openClaudeStreamJsonConnection } from '../../../claude/claude-stream-json-connection'
+import { withGrazrTurnCostReport } from '../../../grazr/grazr-turn-cost-report'
 import { acpListingNeedsChatFolder, type AcpLaunchSpec } from '../../../acp/acp-launch-specs'
 import { acpStructuredAgentDefinition } from '../../../acp/acp-structured-agent-definitions'
 import { createAcpAgentConnection } from '../../../acp/acp-agent-connection'
@@ -131,7 +133,9 @@ function createClaudeAdapter(
     onChildWorkEvidence: (sessionId, evidence, producer) =>
       host()?.publishChildWorkEvidence(sessionId, evidence, producer),
     onDispatchSettledLate: followUps.onDispatchSettledLate,
-    ...(deps.openClaudeConnection ? { openClaudeConnection: deps.openClaudeConnection } : {}),
+    // Scripted children replace the transport; only real Claude processes spend a grazr key.
+    openClaudeConnection:
+      deps.openClaudeConnection ?? withGrazrTurnCostReport(openClaudeStreamJsonConnection),
     ...(deps.readProcessStartTime ? { readProcessStartTime: deps.readProcessStartTime } : {})
   })
 }

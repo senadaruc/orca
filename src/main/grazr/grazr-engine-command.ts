@@ -18,6 +18,7 @@ export type GrazrVerb =
   | 'org'
   | 'api-mode'
   | 'cli-install'
+  | 'session-cost'
 
 /** The `org` subcommands Orca runs. `org export` is not one: its stdout holds the keys, so it runs
  *  only through the runner's exportKeys. `add` takes its key on stdin, never here. */

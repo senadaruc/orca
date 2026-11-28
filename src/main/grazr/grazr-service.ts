@@ -50,7 +50,8 @@ const VERB_TIMEOUT_MS: Record<GrazrVerb, number> = {
   org: 20_000,
   // Writes Claude's settings.json, and lists the pool before and after.
   'api-mode': 20_000,
-  'cli-install': 10_000
+  'cli-install': 10_000,
+  'session-cost': 10_000
 }
 const DEPLOY_TIMEOUT_MS = 60_000
 const ENGINE_DIR_SEGMENTS = ['.local', 'share', 'orca-grazr', 'engine']
