@@ -14,7 +14,7 @@ import { GrazrApiModeAttestDialog } from './GrazrApiModeAttestDialog'
 import { GrazrApiModeOnDialog } from './GrazrApiModeOnDialog'
 import { GrazrCreditAddDialog } from './GrazrCreditAddDialog'
 import { GrazrCreditEditDialog } from './GrazrCreditEditDialog'
-import { GrazrCreditPoolPanel, GRAZR_RUN_COMMAND } from './GrazrCreditPoolPanel'
+import { GRAZR_RUN_COMMAND, type GrazrCreditPanelActions } from './GrazrCreditPoolPanel'
 import { GrazrCreditRemainingDialog } from './GrazrCreditRemainingDialog'
 import { GrazrCreditRemoveDialog } from './GrazrCreditRemoveDialog'
 import { GrazrCreditSendKeysDialog } from './GrazrCreditSendKeysDialog'
@@ -33,8 +33,8 @@ function openBilling(): void {
     .catch((error) => toast.error(messageOf(error)))
 }
 
-// The dialog's API credits section: reads the pool and opens its dialogs, adding an organization among them.
-export function GrazrCreditPoolSection({
+// The dialog's API credits state: the pool, its actions and the dialogs they open, adding an organization among them.
+export function useGrazrCreditPoolSection({
   host,
   hostLabel,
   report
@@ -42,7 +42,11 @@ export function GrazrCreditPoolSection({
   host: GrazrHostRef
   hostLabel: string
   report: GrazrStatusReport | null
-}): React.JSX.Element {
+}): {
+  pool: ReturnType<typeof useGrazrCreditPool>
+  actions: GrazrCreditPanelActions
+  dialogs: React.JSX.Element
+} {
   const pool = useGrazrCreditPool(GRAZR_DIALOG_POLL_MS)
   const [open, setOpen] = useState<OpenDialog | null>(null)
   const [adding, setAdding] = useState(false)
@@ -70,44 +74,38 @@ export function GrazrCreditPoolSection({
     )
   }
 
-  return (
+  const actions: GrazrCreditPanelActions = {
+    onAddOrganization: () => setAdding(true),
+    onInstallCli: (target) => void pool.installCli(target),
+    onCopyCommand: () =>
+      void window.api.ui
+        .writeClipboardText(GRAZR_RUN_COMMAND)
+        .then(() => toast.success(translate('grazr.dialog.credits.copied', 'Copied')))
+        .catch((error) => toast.error(messageOf(error))),
+    onRetry: () => void pool.refresh(),
+    onSetRemaining: show('remaining'),
+    onEdit: show('edit'),
+    onSendKeys: show('send'),
+    onMarkNotEmpty: (target) => void markNotEmpty(target),
+    onRemove: show('remove'),
+    onOpenBilling: openBilling,
+    onTurnOn: () => setApiDialog({ kind: 'on' }),
+    onTurnOff: () => void pool.changeApiMode({ op: 'off', host: apiTarget }),
+    onNext: () => void pool.changeApiMode({ op: 'next', host: apiTarget }),
+    onUseOrganization: (member) =>
+      void pool.changeApiMode({ op: 'use', host: member.host, label: member.label }),
+    onAttest: (member) => setApiDialog({ kind: 'attest', member }),
+    onRevokeAttest: (member) =>
+      void pool.changeApiMode({
+        op: 'attest',
+        host: member.host,
+        label: member.label,
+        attested: false
+      })
+  }
+
+  const dialogs = (
     <>
-      <GrazrCreditPoolPanel
-        view={pool.view}
-        apiHost={host}
-        loading={pool.loading}
-        loadError={pool.loadError}
-        busy={pool.busy}
-        actions={{
-          onAddOrganization: () => setAdding(true),
-          onInstallCli: (target) => void pool.installCli(target),
-          onCopyCommand: () =>
-            void window.api.ui
-              .writeClipboardText(GRAZR_RUN_COMMAND)
-              .then(() => toast.success(translate('grazr.dialog.credits.copied', 'Copied')))
-              .catch((error) => toast.error(messageOf(error))),
-          onRetry: () => void pool.refresh(),
-          onSetRemaining: show('remaining'),
-          onEdit: show('edit'),
-          onSendKeys: show('send'),
-          onMarkNotEmpty: (target) => void markNotEmpty(target),
-          onRemove: show('remove'),
-          onOpenBilling: openBilling,
-          onTurnOn: () => setApiDialog({ kind: 'on' }),
-          onTurnOff: () => void pool.changeApiMode({ op: 'off', host: apiTarget }),
-          onNext: () => void pool.changeApiMode({ op: 'next', host: apiTarget }),
-          onUseOrganization: (member) =>
-            void pool.changeApiMode({ op: 'use', host: member.host, label: member.label }),
-          onAttest: (member) => setApiDialog({ kind: 'attest', member }),
-          onRevokeAttest: (member) =>
-            void pool.changeApiMode({
-              op: 'attest',
-              host: member.host,
-              label: member.label,
-              attested: false
-            })
-        }}
-      />
       {apiDialog?.kind === 'on' && (
         <GrazrApiModeOnDialog
           hostLabel={apiHost?.hostLabel ?? hostLabel}
@@ -194,4 +192,5 @@ export function GrazrCreditPoolSection({
       )}
     </>
   )
+  return { pool, actions, dialogs }
 }

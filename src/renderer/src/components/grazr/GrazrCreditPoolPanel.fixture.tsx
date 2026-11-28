@@ -91,6 +91,7 @@ function held(
     hostLabel: host.hostLabel,
     host: host.host,
     id: `${fields.label}-${host.hostKey}`,
+    accountId: null,
     keyPresent: true,
     keyStore: 'keychain',
     state: 'ready',
@@ -233,6 +234,7 @@ const frame = (view: GrazrPoolView | null, loading = false): React.JSX.Element =
     <GrazrCreditPoolPanel
       view={view}
       apiHost={localRef}
+      linkedKeys={new Set()}
       loading={loading}
       loadError={null}
       busy={false}

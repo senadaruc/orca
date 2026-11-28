@@ -1,6 +1,5 @@
 import type {
   GrazrCentreTone,
-  GrazrRowStatus,
   GrazrSegmentState,
   GrazrWindowTone
 } from '../../../../shared/grazr-rotation-view'
@@ -31,27 +30,7 @@ export const CENTRE_TONE_CLASS: Record<GrazrCentreTone, string> = {
   none: 'text-foreground'
 }
 
-export const ROW_LABEL_CLASS: Record<GrazrRowStatus, string> = {
-  active: ACCOUNT_OK_CLASS,
-  next: ACCOUNT_NEXT_CLASS,
-  spent: ACCOUNT_MUTED_CLASS,
-  blocked: ACCOUNT_SPENT_CLASS,
-  'not-enrolled': ACCOUNT_MUTED_CLASS,
-  unread: ACCOUNT_MUTED_CLASS,
-  ok: ACCOUNT_MUTED_CLASS
-}
-
-export const ROW_DOT_CLASS: Record<GrazrRowStatus, string> = {
-  active: 'bg-status-success',
-  next: 'bg-agent-question',
-  spent: 'bg-muted-foreground/20',
-  blocked: 'bg-destructive',
-  'not-enrolled': 'bg-muted-foreground/20',
-  unread: 'bg-muted-foreground/20',
-  ok: 'bg-status-success/40'
-}
-
-// Why: one hue per rotation slot, as the plugin's panel, so a swap keeps an account's colour.
+// Why: one hue per rotation slot, as the plugin's panel, so a card matches its ring number and a swap keeps it.
 const ACCOUNT_HUE_COUNT = 5
 const ACCOUNT_HUE_TEXT_CLASS = [
   'text-grazr-account-1',
@@ -64,6 +43,17 @@ const ACCOUNT_HUE_TEXT_CLASS = [
 const hueSlot = (index: number): number => (index - 1) % ACCOUNT_HUE_COUNT
 
 export const accountHueTextClass = (index: number): string => ACCOUNT_HUE_TEXT_CLASS[hueSlot(index)]
+
+// Sets --grazr-hue, which a card's tint mixes from.
+const ACCOUNT_HUE_VAR_CLASS = [
+  '[--grazr-hue:var(--grazr-account-1)]',
+  '[--grazr-hue:var(--grazr-account-2)]',
+  '[--grazr-hue:var(--grazr-account-3)]',
+  '[--grazr-hue:var(--grazr-account-4)]',
+  '[--grazr-hue:var(--grazr-account-5)]'
+] as const
+
+export const accountHueVarClass = (index: number): string => ACCOUNT_HUE_VAR_CLASS[hueSlot(index)]
 
 // The inner model rings: a muted track under a fill in the segment's own colour.
 export const MODEL_RING_TRACK_CLASS = 'text-muted-foreground/20'

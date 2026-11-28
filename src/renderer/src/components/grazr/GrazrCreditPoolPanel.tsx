@@ -73,6 +73,42 @@ function apiRowOf(
   }
 }
 
+const keyHostsOf = (view: GrazrPoolView): GrazrPoolHostView[] =>
+  view.hosts.filter((h) => h.status === 'pool' || h.status === 'empty')
+
+// One organization with the markers and actions the dialog's host gives it, in the list or under its account.
+export function GrazrCreditOrganizationEntry({
+  view,
+  apiHost,
+  organization,
+  linked,
+  busy,
+  actions
+}: {
+  view: GrazrPoolView
+  apiHost: GrazrHostRef
+  organization: GrazrPoolOrganizationView
+  linked: boolean
+  busy: boolean
+  actions: GrazrCreditRowActions
+}): React.JSX.Element {
+  const apiHostView = view.hosts.find((h) => isGrazrPoolHost(h, apiHost)) ?? null
+  return (
+    <GrazrCreditOrganizationRow
+      organization={organization}
+      keyHosts={keyHostsOf(view)}
+      canSendKeys={
+        organization.hosts.some((h) => h.keyPresent) &&
+        grazrCreditKeyTargets(organization, view.hosts).length > 0
+      }
+      api={apiRowOf(organization, apiHostView)}
+      linked={linked}
+      actionsDisabled={busy}
+      actions={actions}
+    />
+  )
+}
+
 function HostNotes({ hosts }: { hosts: readonly GrazrPoolHostView[] }): React.JSX.Element | null {
   const lines = hosts.flatMap((host) => {
     const out: { key: string; text: string; warning: boolean }[] = []
@@ -176,6 +212,7 @@ function CliInstallControl({
 export function GrazrCreditPoolPanel({
   view,
   apiHost,
+  linkedKeys,
   loading,
   loadError,
   busy,
@@ -184,13 +221,15 @@ export function GrazrCreditPoolPanel({
   view: GrazrPoolView | null
   /** The dialog's host, whose API mode the section shows. */
   apiHost: GrazrHostRef
+  /** Organizations the account list shows under their accounts, so the list leaves them out. */
+  linkedKeys: ReadonlySet<string>
   loading: boolean
   loadError: string | null
   busy: boolean
   actions: GrazrCreditPanelActions
 }): React.JSX.Element {
-  const keyHosts = view?.hosts.filter((h) => h.status === 'pool' || h.status === 'empty') ?? []
-  const cliMissing = keyHosts.filter((host) => !host.cliInstalled)
+  const cliMissing = (view ? keyHostsOf(view) : []).filter((host) => !host.cliInstalled)
+  const unlinked = view?.organizations.filter((o) => !linkedKeys.has(o.key)) ?? []
   const note = view ? uncertaintyNote(view) : null
   const hasOrganizations = (view?.organizations.length ?? 0) > 0
   const apiHostView = view?.hosts.find((h) => isGrazrPoolHost(h, apiHost)) ?? null
@@ -260,22 +299,22 @@ export function GrazrCreditPoolPanel({
 
       {view && hasOrganizations && (
         <>
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {view.organizations.map((organization) => (
-              <GrazrCreditOrganizationRow
-                key={organization.key}
-                organization={organization}
-                keyHosts={keyHosts}
-                canSendKeys={
-                  organization.hosts.some((h) => h.keyPresent) &&
-                  grazrCreditKeyTargets(organization, view.hosts).length > 0
-                }
-                api={apiRowOf(organization, apiHostView)}
-                actionsDisabled={busy}
-                actions={actions}
-              />
-            ))}
-          </ul>
+          {unlinked.length > 0 && (
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {unlinked.map((organization) => (
+                <li key={organization.key}>
+                  <GrazrCreditOrganizationEntry
+                    view={view}
+                    apiHost={apiHost}
+                    organization={organization}
+                    linked={false}
+                    busy={busy}
+                    actions={actions}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
               {GRAZR_RUN_COMMAND}

@@ -31,6 +31,8 @@ export type GrazrPoolOrganizationHost = GrazrPoolHostRef & {
   /** That host's engine id for the organization. */
   id: string
   label: string
+  /** That host's account the organization is linked to. */
+  accountId: string | null
   keyPresent: boolean
   keyStore: string | null
   state: GrazrPoolState
@@ -183,6 +185,7 @@ function organizationView(group: Group, nowMs: number): GrazrPoolOrganizationVie
       host: reading.host,
       id: organization.id,
       label: organization.label,
+      accountId: organization.account_id,
       keyPresent: organization.key.present,
       keyStore: organization.key.store,
       state: organization.state,

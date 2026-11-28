@@ -18,28 +18,19 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsFormControls'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
-import {
-  buildGrazrRotationView,
-  nextAccount,
-  type GrazrWindowView
-} from '../../../../shared/grazr-rotation-view'
+import { nextAccount } from '../../../../shared/grazr-rotation-view'
 import type { GrazrHostOutcome } from '../../../../shared/grazr-api-types'
 import { grazrHostChip } from '../../../../shared/grazr-host-chip'
 import { GrazrHostRefSchema, grazrHostKey, type GrazrHostRef } from '../../../../shared/grazr-host'
-import { GrazrAccountRows } from './GrazrAccountRows'
-import { GrazrClockRing } from './GrazrClockRing'
-import { GrazrCreditPoolSection } from './GrazrCreditPoolSection'
+import { GrazrAccountsOverview } from './GrazrAccountsOverview'
 import { grazrChipCopy } from './grazr-chip-copy'
 import { GRAZR_DIALOG_POLL_MS } from './grazr-dialog-poll'
 import { openGrazrEnrolTerminal } from './grazr-enrol-terminal'
 import type { GrazrLimitResetKind } from './grazr-limit-reset-command'
 import { openGrazrLimitResetTerminal } from './grazr-limit-reset-terminal'
 import { GrazrOutcomeBody } from './GrazrOutcomeBody'
-import { GrazrRotationControls } from './GrazrRotationControls'
-import { GrazrSyncSection } from './GrazrSyncSection'
 import { useGrazrHostStatus } from './use-grazr-host-status'
 
 type Target = { host: GrazrHostRef; label: string; worktreeId: string | null }
@@ -118,17 +109,11 @@ function GrazrAccountsBody({
     pollMs: GRAZR_DIALOG_POLL_MS,
     label
   })
-  const [windowView, setWindowView] = useState<GrazrWindowView>('session')
   // Why: only a refusal naming a foreign owner switches Connect to a takeover, and the refusal's message is shown inline.
   const [foreignRefusal, setForeignRefusal] = useState<string | null>(null)
   const now = useMemo(() => new Date(asOf ?? 0), [asOf])
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const outcome: GrazrHostOutcome | null = status?.outcome ?? null
   const report = outcome?.kind === 'ok' ? outcome.report : null
-  const view = useMemo(
-    () => (report ? buildGrazrRotationView(report, windowView, now, timeZone) : null),
-    [report, windowView, now, timeZone]
-  )
   const next = report ? nextAccount(report, now) : null
   const chip = outcome ? grazrHostChip(outcome) : null
   const terminalAvailable = worktreeId !== null
@@ -271,7 +256,7 @@ function GrazrAccountsBody({
 
       {/* Why: only the body scrolls, so the footer actions stay reachable on short screens. */}
       <div className="scrollbar-sleek -mx-6 min-h-0 flex-1 overflow-y-auto px-6">
-        {report && view ? (
+        {report ? (
           <div className="space-y-4">
             {engineOutdated && (
               <div className="flex justify-center">
@@ -297,42 +282,21 @@ function GrazrAccountsBody({
                 )}
               </div>
             )}
-            <div className="flex justify-center">
-              <SettingsSegmentedControl<GrazrWindowView>
-                ariaLabel={translate('grazr.dialog.windowLabel', 'Usage window')}
-                value={windowView}
-                onChange={setWindowView}
-                options={[
-                  { value: 'weekly', label: translate('grazr.dialog.window.weekly', 'Week') },
-                  { value: 'session', label: translate('grazr.dialog.window.session', '5h') }
-                ]}
-              />
-            </div>
-            <GrazrClockRing
-              segments={view.segments}
-              centre={view.centre}
-              modelScopes={view.modelScopes}
-            />
-            <GrazrAccountRows
-              rows={view.rows}
-              parkedNames={new Set(report.accounts.filter((a) => a.parked).map((a) => a.name))}
-              actionsDisabled={busy}
-              terminalAvailable={terminalAvailable}
-              onSwap={(name) => void run(() => window.api.grazr.swap(host, name))}
-              onReauthenticate={() => void startLogin()}
-              onUseReset={(kind, swapTo) => void openResetTerminal(kind, swapTo)}
-            />
-            <GrazrRotationControls
-              rotating={report.settings.enabled}
+            <GrazrAccountsOverview
+              host={host}
+              hostLabel={label}
+              report={report}
+              now={now}
               busy={busy}
+              terminalAvailable={terminalAvailable}
+              accountActions={{
+                onSwap: (name) => void run(() => window.api.grazr.swap(host, name)),
+                onLogin: () => void startLogin(),
+                onUseReset: (kind, swapTo) => void openResetTerminal(kind, swapTo)
+              }}
               onRotatingChange={(checked) =>
                 void run(() => window.api.grazr.setEnabled(host, checked))
               }
-            />
-            <GrazrCreditPoolSection host={host} hostLabel={label} report={report} />
-            <GrazrSyncSection
-              host={host}
-              onReauthenticate={terminalAvailable ? () => void startLogin() : null}
             />
           </div>
         ) : (

@@ -93,6 +93,7 @@ export function GrazrCreditOrganizationRow({
   keyHosts,
   canSendKeys,
   api,
+  linked,
   actionsDisabled,
   actions
 }: {
@@ -101,6 +102,8 @@ export function GrazrCreditOrganizationRow({
   keyHosts: readonly GrazrPoolHostView[]
   canSendKeys: boolean
   api: GrazrCreditApiRow | null
+  /** Shown under its account's sign-in, as a muted card that needs no account name. */
+  linked: boolean
   actionsDisabled: boolean
   actions: GrazrCreditRowActions
 }): React.JSX.Element {
@@ -114,11 +117,22 @@ export function GrazrCreditOrganizationRow({
     grant: formatCreditUsd(organization.grantUsd)
   })
   return (
-    <li className="space-y-2 px-3 py-2 text-sm">
+    <div
+      className={cn(
+        'space-y-2 text-sm',
+        linked ? 'rounded-lg border border-border bg-muted/40 px-3 py-2.5' : 'px-3 py-2'
+      )}
+    >
       <div className="flex items-center gap-2">
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="truncate font-medium">{organization.label}</span>
-          {organization.accountName && (
+          <span className={cn('truncate', linked ? 'font-semibold' : 'font-medium')}>
+            {linked
+              ? translate('grazr.dialog.credits.apiCardTitle', '{{label}} · API', {
+                  label: organization.label
+                })
+              : organization.label}
+          </span>
+          {!linked && organization.accountName && (
             <span className="truncate text-xs text-muted-foreground">
               {organization.accountName}
             </span>
@@ -256,6 +270,6 @@ export function GrazrCreditOrganizationRow({
           </span>
         )}
       </div>
-    </li>
+    </div>
   )
 }

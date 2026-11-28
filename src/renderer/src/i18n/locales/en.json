@@ -112,9 +112,8 @@
       "rotateAutomatically": "Rotate automatically",
       "subtitle": "{{label}} · swaps below {{session}}% 5h · {{weekly}}% week",
       "swapNext": "Swap to Next Account",
-      "swapToThis": "Swap to this account",
-      "swapUseFullReset": "Swap and use full reset…",
-      "swapUseModelReset": "Swap and use model reset…",
+      "swapUseFullReset": "Switch and use full reset…",
+      "swapUseModelReset": "Switch and use Fable reset…",
       "sync": {
         "apply": "Apply",
         "devices": "Devices in the sync",
@@ -129,7 +128,6 @@
       "unsupportedPlatform": "Claude Accounts is not available on this platform.",
       "updateEngine": "Update engine…",
       "useFullReset": "Use full reset…",
-      "useModelReset": "Use model reset…",
       "window": {
         "session": "5h",
         "weekly": "Week"
@@ -280,8 +278,16 @@
           "unattested": "Confirmation withdrawn for {{label}}"
         },
         "installCliHost": "On {{host}}",
-        "headlessUntilApiMode": "Headless runs use these credits. Interactive sessions stay on your subscription until you turn on the switch above."
-      }
+        "headlessUntilApiMode": "Headless runs use these credits. Interactive sessions stay on your subscription until you turn on the switch above.",
+        "apiCardTitle": "{{label}} · API"
+      },
+      "activeAccount": "Active",
+      "nextAccount": "Next",
+      "blockedReason": "Blocked: {{reason}}",
+      "switchAccount": "Switch",
+      "useFableReset": "Fable reset…",
+      "signInOrganization": "Sign in another organization…",
+      "windowLeft": "{{percent}}% left"
     },
     "main": {
       "deployedHost": "Deployed the engine to the host.",
