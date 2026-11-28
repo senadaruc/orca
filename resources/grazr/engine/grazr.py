@@ -24,6 +24,7 @@ from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 
 import accounts
+import apimode
 import atomic
 import claude
 import core
@@ -43,7 +44,7 @@ Config = namedtuple(
 Runtime = namedtuple("Runtime", "paths store state_dir config")
 
 # Reported by `status --json`.
-VERSION = "0.4.7+fork.22"
+VERSION = "0.4.7+fork.23"
 
 DEFAULT_CONFIG = """\
 # Rotate when a limit group has less than this percent left.
@@ -755,6 +756,9 @@ def statusline(runtime=None, payload=None, spawn=subprocess.run, detach=None):
         return 0
     runtime = runtime or _runtime()
     paths, store, state_dir, config = runtime
+    # A pinned pane runs on its own token; every other pane spends the pool in API mode.
+    if not os.environ.get(pins.ENV_PIN) and _api_statusline(runtime, payload):
+        return 0
 
     if not config.enabled:
         return 0
@@ -1223,6 +1227,9 @@ def decide(runtime=None):
     if managed_claude_home() or pooled_run():
         return 0
     runtime = runtime or _runtime()
+    if _api_mode_on_here(runtime.state_dir):
+        # Claude is on the pool's key, so a swap would change nothing: the readings stay as they are.
+        return 0
     try:
         return _decide(runtime)
     finally:
@@ -1293,6 +1300,9 @@ def failure(runtime=None, payload=None, detach=None):
         return 0
     runtime = runtime or _runtime()
     paths, _, state_dir, config = runtime
+    # In API mode a refusal is the organization's, never the subscription's.
+    if not os.environ.get(pins.ENV_PIN) and _api_failure(runtime, payload):
+        return 0
     if not config.enabled:
         return 0
     try:
@@ -1340,6 +1350,9 @@ def recover(runtime=None, error=None, failed=None, now=None):
     paths, store, state_dir, config = runtime
     now = now or datetime.now(timezone.utc)
     if error not in BLOCKING_ERRORS and error != RATE_LIMIT_ERROR:
+        return 0
+    if _api_mode_on_here(state_dir):
+        # Detached before API mode came on: the subscription is not in use, so nothing is held against it.
         return 0
     everyone = accounts.load(paths, [])
     with _file_lock(os.path.join(state_dir, "rotate.lock"), wait=True):
@@ -1663,6 +1676,9 @@ def _dispatch(argv):
     if command == "run":
         # A headless command on the pool; everything after grazr's flags is the command.
         return run(argv[2:])
+    if command == "api-mode":
+        # Interactive sessions on the pool. See apimode.py.
+        return api_mode(argv[2:])
     if command == "cli-install" and (len(argv) == 2 or (len(argv) == 4 and argv[2] == "--dir" and argv[3])):
         return cli_install(directory=argv[3] if len(argv) == 4 else None)
     if command == "install" and len(argv) == 3 and argv[2] == "--force":
@@ -1707,6 +1723,7 @@ def _dispatch(argv):
                                   "enrol --from DIR|--stdin --name NAME [--expect-email EMAIL] "
                                   "[--expect-organization UUID] [--json]",
                                   "login-export --from DIR", "login-discard --from DIR", "org ...",
+                                  "api-mode on|off|status ...",
                                   "run [--org LABEL] [--retry] [--key-via env|fd] [--allow-project-commands] "
                                   "[--] COMMAND...",
                                   "cli-install [--dir DIR]"]
@@ -1792,7 +1809,14 @@ def install(runtime=None, force=False):
 
 
 def uninstall(runtime=None):
-    paths, _, state_dir, _ = runtime or _runtime()
+    runtime = runtime or _runtime()
+    paths, _, state_dir, _ = runtime
+    # First, so Claude is back on the subscription before the hooks that would book the pool go.
+    try:
+        for line in _api_turn_off(runtime, datetime.now(timezone.utc)):
+            print(line)
+    except (RuntimeError, ValueError, OSError) as error:
+        print("grazr: could not turn API mode off: %s" % error)
     print(claude.uninstall_statusline(paths.config_dir, _record_path(state_dir)))
     print(claude.uninstall_failure_hook(paths.config_dir, _failure_command(state_dir)))
     # The pool's keys are not part of the connection, so disconnecting keeps them.
@@ -1857,6 +1881,9 @@ def swap(runtime=None, target=None):
     runtime = runtime or _runtime()
     paths, store, state_dir, config = runtime
     now = datetime.now(timezone.utc)
+    if _api_mode_on_here(state_dir):
+        return _refuse_swap("API mode is on, so Claude runs on the credit pool and a swap changes nothing. "
+                            "Turn it off first: grazr api-mode off")
     with _rotation_lock(state_dir) as acquired:
         if not acquired:
             return _refuse_swap("Busy rotating already, try again in a moment")
@@ -2012,25 +2039,35 @@ def status_report(runtime, now=None):
         "last_rotation": last,
         "last_reported": _last_decision(state_dir),
         "managed_profile": managed_claude_home(),
-        "pool": _pool_report(state_dir, everyone, now),
+        "pool": _pool_report(state_dir, everyone, now, paths.config_dir),
         "version": VERSION,
     }
 
 
-def _pool_report(state_dir, everyone, now):
+def _pool_report(state_dir, everyone, now, config_dir=None):
     """The credit pool from its index alone: no key is read to report it. A
     run whose process died before booking it is booked first, as a run of
     unknown cost. A record too mangled to figure leaves the pool out rather
-    than the report."""
+    than the report. `api_mode` says whether interactive sessions spend it;
+    `config_dir` is Claude's, where its key helper is looked for."""
     try:
         orgs.settle_leftover_runs(state_dir, now)
     except (OSError, ValueError):
         pass
     try:
-        return orgs.report(
-            orgs.load(state_dir), now, {entry.id: entry.name for entry in everyone}, orgs.last_runs(state_dir),
+        data = orgs.load(state_dir)
+        pool = orgs.report(
+            data, now, {entry.id: entry.name for entry in everyone}, orgs.last_runs(state_dir),
             cli_installed=_cli_ours(_cli_path()),
         )
+        if pool is None:
+            return None
+        installed = config_dir is not None and claude.key_helper_installed(config_dir, _helper_command(state_dir))
+        pool["api_mode"] = apimode.report(data, now, installed)
+        active = pool["api_mode"]["active"]
+        for row in pool["organizations"]:
+            row["active"] = active is not None and row["id"] == active["id"]
+        return pool
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
 
@@ -2255,12 +2292,13 @@ def status(runtime=None, as_json=False, wait=True):
                 line += "  (still running on %s until Claude restarts)" % _name_of(everyone, running)
             print(line)
 
-    pool = _pool_report(state_dir, accounts.load(paths, []), datetime.now(timezone.utc))
+    pool = _pool_report(state_dir, accounts.load(paths, []), datetime.now(timezone.utc), paths.config_dir)
     if pool:
         print("\ncredit pool (an estimate): %s left of %s, %s usable here" % (
             _usd(pool["total_remaining_usd"]), _usd(pool["total_grant_usd"]), _usd(pool["usable_here_usd"])))
         for row in pool["organizations"]:
             print("  %s" % _describe_organization(row))
+        print("  %s" % _describe_api_mode(pool["api_mode"]))
 
     last = _last_decision(state_dir)
     if last:
@@ -2587,13 +2625,14 @@ def login_discard(from_dir=None, runtime=None):
 # The API credit pool: one API key per organization a subscription's monthly
 # API credits go to. See orgs.py; `run`, which spends them, is in orgrun.py.
 
-API_KEY_PREFIX = "sk-ant-api"
+# The Console's key prefixes: the long-standing one, and the one it issues since late 2026.
+API_KEY_PREFIXES = ("sk-ant-api", "sk-ant-usr-")
 ADMIN_KEY_PREFIX = "sk-ant-admin"
 ORG_USAGE = (
     "usage: grazr.py org add | org add --stdin --label LABEL [--account NAME] [--grant USD] "
     "[--renews-day N] [--attest-no-paid-credits] [--json] | org list [--json] | "
-    "org set LABEL grant|renews-day|reserve|remaining|account|empty|enabled|label VALUE | "
-    "org remove LABEL|--all | org export [LABEL...|--all] | "
+    "org set LABEL grant|renews-day|reserve|remaining|account|empty|enabled|attested|label VALUE | "
+    "org use LABEL | org next | org key-helper | org remove LABEL|--all | org export [LABEL...|--all] | "
     "org import --stdin [--store keychain|file] [--json] | org merge --stdin [--json]"
 )
 _ORG_ADD_VALUE_FLAGS = {"--label": "label", "--account": "account", "--grant": "grant", "--renews-day": "day"}
@@ -2619,6 +2658,12 @@ def org(arguments, runtime=None, **seams):
         return org_list(runtime, as_json=bool(rest))
     elif verb == "set" and len(rest) == 3:
         return org_set(runtime, *rest)
+    elif verb == "use" and len(rest) == 1:
+        return org_use(runtime, rest[0])
+    elif verb == "next" and not rest:
+        return org_next(runtime)
+    elif verb == "key-helper" and not rest:
+        return org_key_helper(runtime)
     elif verb == "remove" and len(rest) == 1:
         return org_remove(runtime, rest[0])
     elif verb == "export" and _export_targets(rest) is not False:
@@ -2668,8 +2713,9 @@ def _api_key(value):
     if key.startswith(ADMIN_KEY_PREFIX):
         raise ValueError("That is an Admin API key, which can manage the whole organization. "
                          "Make a plain API key instead")
-    if not key.startswith(API_KEY_PREFIX) or any(character.isspace() for character in key):
-        raise ValueError("That is not an Anthropic API key (they start with %s), nothing stored" % API_KEY_PREFIX)
+    if not key.startswith(API_KEY_PREFIXES) or any(character.isspace() for character in key):
+        raise ValueError("That is not an Anthropic API key (they start with %s), nothing stored"
+                         % " or ".join(API_KEY_PREFIXES))
     return key
 
 
@@ -2747,7 +2793,7 @@ def _add_organization(runtime, label, key, grant, day, account, attested, now, v
 
 def _pool_row(runtime, identifier, now):
     paths, _, state_dir, _ = runtime
-    pool = _pool_report(state_dir, accounts.load(paths, []), now) or {"organizations": []}
+    pool = _pool_report(state_dir, accounts.load(paths, []), now, paths.config_dir) or {"organizations": []}
     return next((row for row in pool["organizations"] if row["id"] == identifier), None)
 
 
@@ -2827,7 +2873,8 @@ def org_add_stdin(runtime=None, label=None, account=None, grant=None, day=None, 
 
 def org_list(runtime=None, as_json=False, now=None):
     runtime = runtime or _runtime()
-    pool = _pool_report(runtime.state_dir, accounts.load(runtime.paths, []), now or datetime.now(timezone.utc))
+    pool = _pool_report(runtime.state_dir, accounts.load(runtime.paths, []), now or datetime.now(timezone.utc),
+                        runtime.paths.config_dir)
     if as_json:
         print(json.dumps(pool, indent=2, sort_keys=True))
         return 0
@@ -2838,6 +2885,7 @@ def org_list(runtime=None, as_json=False, now=None):
         _usd(pool["total_remaining_usd"]), _usd(pool["total_grant_usd"]), _usd(pool["usable_here_usd"])))
     for row in pool["organizations"]:
         print("  %s" % _describe_organization(row))
+    print("  %s" % _describe_api_mode(pool["api_mode"]))
     return 0
 
 
@@ -2856,12 +2904,14 @@ def _describe_organization(row):
         line += ", empty until %s" % row["empty_until"]
     if row["unknown_runs"]:
         line += ", %d run%s of unknown cost" % (row["unknown_runs"], "" if row["unknown_runs"] == 1 else "s")
+    if row.get("active"):
+        line += ", interactive sessions on it"
     return line
 
 
 _ON, _OFF = ("1", "on", "yes", "true"), ("0", "off", "no", "false")
 # What `org import` carries over when the exporting host set it last.
-SETTINGS = ("grant", "renews-day", "reserve", "account", "enabled")
+SETTINGS = ("grant", "renews-day", "reserve", "account", "enabled", "attested")
 
 
 def org_set(runtime=None, label=None, field=None, value=None, now=None):
@@ -2895,6 +2945,9 @@ def org_set(runtime=None, label=None, field=None, value=None, now=None):
                 orgs.clear_empty(record, now)
         elif field == "enabled" and value.lower() in _ON + _OFF:
             record["enabled"] = value.lower() in _ON
+        elif field == "attested" and value.lower() in _ON + _OFF:
+            # The Console shows no purchased credits and auto-reload off: said after `org add`.
+            record["auto_reload_attested_at"] = orgs.iso(now) if value.lower() in _ON else None
         elif field == "label":
             orgs.check_label(value)
             if value != label and orgs.named(data, value):
@@ -2902,7 +2955,7 @@ def org_set(runtime=None, label=None, field=None, value=None, now=None):
             record["label"] = value
         else:
             raise ValueError("org set takes grant, renews-day, reserve, remaining, account, empty on|off, "
-                             "enabled on|off or label")
+                             "enabled on|off, attested yes|no or label")
         record["updated_at"] = orgs.iso(now)
         if field in SETTINGS:
             record["settings_updated_at"] = orgs.iso(now)
@@ -3194,6 +3247,499 @@ def org_merge(runtime=None, as_json=False, stdin=None, now=None):
             len(unmatched), "" if len(unmatched) == 1 else "s", "is" if len(unmatched) == 1 else "are",
             "was" if len(unmatched) == 1 else "were"))
     return 0
+
+
+# API mode: interactive Claude Code sessions on the pool's keys, rotating
+# between organizations as the subscription rotation rotates accounts. See
+# apimode.py. `org key-helper` and `run` are the only code paths that read a key.
+
+API_MODE_USAGE = (
+    "usage: grazr.py api-mode on [--on-exhausted subscription|stop] [--allow-unattested] [--entered-by user|auto] "
+    "[--json] | api-mode off [--json] | api-mode status [--json]"
+)
+API_PAUSED = "API mode: subscription rotation paused"
+# Claude Code keeps the key it has until the helper's answer is older than the
+# TTL, and a refusal for want of credits does not drop it.
+KEY_REFRESH_CAVEAT = "The next message may fail once more, until Claude Code picks up the new key"
+UNATTESTED_API_WARNING = (
+    "Warning: %s ha%s no attestation that the Console shows no purchased credits and auto-reload off. An "
+    "interactive session on such an organization could be billed to you. %s"
+)
+
+
+def _helper_command(state_dir):
+    """What `apiKeyHelper` runs: this engine with this host's directories, as the hooks do."""
+    return _shim_command(state_dir, "org key-helper")
+
+
+def _backup_path(state_dir):
+    return os.path.join(state_dir, orgs.DIR, apimode.BACKUP)
+
+
+def _backup_command(state_dir):
+    """The helper command `api-mode on` last wrote, or None."""
+    try:
+        with open(_backup_path(state_dir)) as handle:
+            command = json.load(handle).get("command")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return command if isinstance(command, str) else None
+
+
+def _api_mode_on_here(state_dir):
+    """A read of orgs.json, without its lock or creating anything."""
+    return apimode.enabled(orgs.load(state_dir))
+
+
+def _api_move(data, state, record, now):
+    """Make `record` the active organization."""
+    if state["active"] != record["id"]:
+        state.update(previous=state["active"], active=record["id"], rotated_at=orgs.iso(now))
+    apimode.keep(data, state)
+
+
+def _subscription_name(paths):
+    active = claude.active_account(paths)
+    return _name_of(accounts.load(paths, []), active) if active else "the subscription"
+
+
+def _api_settle(runtime, data, now, notices, refused=False):
+    """Under the pool's lock: keep the active organization while interactive use
+    may spend it, else move to the next, else do what on_exhausted says.
+    Returns the organization to use, or None. Notices to post once the lock is
+    released are appended to `notices` as (key, title, body). `refused` says a
+    request was just refused for want of credits, which the key's lag repeats."""
+    paths, _, state_dir, _ = runtime
+    state = apimode.mode(data)
+    if not state["enabled"]:
+        return None
+    allow = state["allow_unattested"]
+    current = orgs.by_id(data, state["active"])
+    if apimode.usable(data, current, now, allow):
+        return current
+    after = apimode.following(data, now, allow, state["active"])
+    if after is not None:
+        if state["active"] is None:
+            body = "API credits: %s is usable again, now using it" % after["label"]
+        else:
+            body = "API credits: %s, now using %s" % (apimode.why(data, current, now), after["label"])
+        if refused:
+            body += ". " + KEY_REFRESH_CAVEAT
+        _api_move(data, state, after, now)
+        notices.append(("api-mode:%s:%s:%s" % (state["previous"], after["id"], orgs.iso(now)),
+                        "grazr: API credits", body))
+        return after
+    if state["on_exhausted"] == apimode.SUBSCRIPTION:
+        try:
+            claude.uninstall_key_helper(paths.config_dir, _backup_path(state_dir))
+        except (RuntimeError, OSError) as error:
+            body = "API credits used up, but settings.json could not be put back (%s). Run: grazr api-mode off" % error
+        else:
+            state.update(enabled=False, since=None)
+            apimode.forget_sessions(state_dir)
+            body = "API credits used up, back on %s" % _subscription_name(paths)
+        if state["active"] is not None:
+            state.update(previous=state["active"], active=None, rotated_at=orgs.iso(now))
+        apimode.keep(data, state)
+        notices.append(("api-mode:used-up:%s" % orgs.iso(now), "grazr: API credits used up", body))
+        return None
+    if state["active"] is not None:
+        state.update(previous=state["active"], active=None, rotated_at=orgs.iso(now))
+        apimode.keep(data, state)
+    back = apimode.first_back(data, now, allow)
+    if back is None:
+        when = "an organization is usable again"
+    else:
+        when = "%s is usable again, %s" % (back[1]["label"], orgs.iso(back[0]))
+    notices.append(("api-mode:stopped:%s" % (orgs.iso(back[0]) if back else "never"),
+                    "grazr: API credits used up",
+                    "API credits used up. API mode stays on, so interactive sessions stop until %s" % when))
+    return None
+
+
+def _post(state_dir, notices, now):
+    for key, title, body in notices:
+        if _announce_once(state_dir, key, title, body):
+            _log(state_dir, now, body)
+
+
+def _api_statusline(runtime, payload, now=None):
+    """In API mode, book what this session spent since its last status line
+    against the active organization, then move on from one no longer ready.
+    Returns whether API mode is on, in which case the subscription's reading
+    is left alone. Never raises: the bar is already printed."""
+    state_dir = runtime.state_dir
+    if not _api_mode_on_here(state_dir):
+        return False
+    now = now or datetime.now(timezone.utc)
+    sent = apimode.payload_cost(payload)
+    notices = []
+    try:
+        with orgs.changing(state_dir, now) as data:
+            state = apimode.mode(data)
+            if state["enabled"]:
+                if sent is not None:
+                    session, cost, duration = sent
+                    sessions = apimode.load_sessions(state_dir, now)
+                    for record, usd in apimode.book_session(data, state, sessions, session, cost, duration, now):
+                        orgs.append_run_held(state_dir, {
+                            "run_id": "statusline-%s" % os.urandom(8).hex(), "org": record["id"],
+                            "at": orgs.iso(now), "cost_usd": None if usd is None else float(usd),
+                            "source": "statusline", "exit": None, "requests": None, "session_id": session,
+                        })
+                    apimode.save_sessions(state_dir, sessions)
+                _api_settle(runtime, data, now, notices)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        line = "API mode: could not book the session's spend (%s)" % type(error).__name__
+        if not _logged_last(state_dir, line):
+            _log(state_dir, now, line)
+    _post(state_dir, notices, now)
+    return True
+
+
+# Where a StopFailure payload says why; never the assistant's own text.
+_FAILURE_TEXT_FIELDS = ("error", "error_details", "error_message", "message", "details")
+
+
+def _api_failure(runtime, payload, now=None):
+    """In API mode, a turn refused for want of credits marks the active
+    organization empty and moves on; it never blocks or moves a subscription
+    account. Returns whether API mode is on."""
+    state_dir = runtime.state_dir
+    if not _api_mode_on_here(state_dir):
+        return False
+    now = now or datetime.now(timezone.utc)
+    try:
+        sent = json.loads(payload)
+    except (ValueError, TypeError):
+        sent = None
+    sent = sent if isinstance(sent, dict) else {}
+    text = " ".join(str(sent.get(field)) for field in _FAILURE_TEXT_FIELDS if isinstance(sent.get(field), str))
+    if sent.get("error") != "billing_error" and orgrun.OUT_OF_CREDIT not in text.lower():
+        return True
+    notices, line = [], None
+    with orgs.changing(state_dir, now) as data:
+        state = apimode.mode(data)
+        if not state["enabled"]:
+            return True
+        current = orgs.by_id(data, state["active"])
+        previous = orgs.by_id(data, state["previous"])
+        moved = orgs.parse_time(state["rotated_at"])
+        if previous is not None and moved is not None and (now - moved).total_seconds() < apimode.FAILURE_GRACE_SECONDS:
+            # Claude still had the key of the organization it left.
+            if orgs.state(data, previous, now) != orgs.EMPTY:
+                orgs.mark_empty(previous, now, orgrun.EMPTY_REASON)
+            line = "API mode: refused for want of credits right after the move, which %s's key had: marked it empty" \
+                   % previous["label"]
+        else:
+            if current is not None:
+                orgs.mark_empty(current, now, orgrun.EMPTY_REASON)
+            _api_settle(runtime, data, now, notices, refused=True)
+    if line and not _logged_last(state_dir, line):
+        _log(state_dir, now, line)
+    _post(state_dir, notices, now)
+    return True
+
+
+def _not_interactive(data, record, now, allow_unattested):
+    """Why `record` cannot take interactive use, and how to change that."""
+    if orgs.state(data, record, now) == orgs.READY and not (allow_unattested or apimode.attested(record)):
+        return ("%s has no attestation of no purchased credits and auto-reload off, so API mode leaves it out. "
+                "Once the Console shows neither: grazr org set %s attested yes. Or turn API mode on with "
+                "--allow-unattested" % (record["label"], record["label"]))
+    return orgrun.why_not(data, record, now)
+
+
+def _moved_to(record, enabled):
+    if enabled:
+        return ("Interactive sessions use %s now. Claude Code picks up its key within a minute, at the latest after "
+                "the next message" % record["label"])
+    return "%s is the organization API mode uses once it is on: grazr api-mode on" % record["label"]
+
+
+def org_use(runtime=None, label=None, now=None):
+    """`org use LABEL`: the organization interactive sessions spend in API mode."""
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    with orgs.changing(runtime.state_dir, now) as data:
+        record = orgs.named(data, label)
+        if record is None:
+            raise ValueError("No organization is labelled %s" % label)
+        state = apimode.mode(data)
+        if not apimode.usable(data, record, now, state["allow_unattested"]):
+            raise ValueError(_not_interactive(data, record, now, state["allow_unattested"]))
+        _api_move(data, state, record, now)
+    print(_moved_to(record, state["enabled"]))
+    return 0
+
+
+def org_next(runtime=None, now=None):
+    """`org next`: the next organization interactive use may spend, as `run` orders them."""
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    with orgs.changing(runtime.state_dir, now) as data:
+        state = apimode.mode(data)
+        record = apimode.following(data, now, state["allow_unattested"], state["active"])
+        if record is None:
+            raise ValueError("No other organization of the credit pool can take interactive use now")
+        _api_move(data, state, record, now)
+    print(_moved_to(record, state["enabled"]))
+    return 0
+
+
+class _HelperRefusal(Exception):
+    """A key-helper refusal, whose message carries no key."""
+
+
+def org_key_helper(runtime=None, stdout=None, err=None, now=None):
+    """`org key-helper`: Claude Code's apiKeyHelper in API mode. Prints the
+    active organization's key and a newline on stdout and nothing else, moving
+    on first from one no longer usable. Every refusal is one line on stderr
+    and a non-zero exit; nothing here asks the network or reads usage."""
+    stdout = stdout or sys.stdout
+    err = err or sys.stderr
+    try:
+        if stdout.isatty():
+            raise _HelperRefusal("org key-helper prints an API key for Claude Code's apiKeyHelper, never to a "
+                                 "terminal")
+        if pooled_run():
+            raise _HelperRefusal("this is a grazr run, which brings its own key")
+        home = managed_claude_home()
+        if home:
+            raise _HelperRefusal("this %s" % (MANAGED_NOTICE % home))
+        runtime = runtime or _runtime()
+        state_dir = runtime.state_dir
+        now = now or datetime.now(timezone.utc)
+        data = orgs.load(state_dir)
+        state = apimode.mode(data)
+        if not state["enabled"]:
+            raise _HelperRefusal("API mode is off; turn it on with: grazr api-mode on")
+        record = orgs.by_id(data, state["active"])
+        if not apimode.usable(data, record, now, state["allow_unattested"]):
+            notices = []
+            with orgs.changing(state_dir, now) as data:
+                record = _api_settle(runtime, data, now, notices)
+            _post(state_dir, notices, now)
+        if record is None:
+            raise _HelperRefusal("no organization of the credit pool can take interactive use now; see grazr "
+                                 "api-mode status")
+        try:
+            key = _key_store(runtime, record).read_org_key(record["id"])
+        except (RuntimeError, OSError) as error:
+            raise _HelperRefusal("could not read the key of %s: %s" % (record["label"], error))
+        try:
+            key = _api_key(key)
+        except ValueError:
+            raise _HelperRefusal("the store holds no API key for %s; add it again: grazr org add" % record["label"])
+        stdout.write(key + "\n")
+        stdout.flush()
+        return 0
+    except _HelperRefusal as refusal:
+        message = str(refusal)
+    except Exception as error:  # noqa: BLE001 -- Claude Code shows stderr; a traceback could carry anything
+        message = "org key-helper failed (%s)" % type(error).__name__
+    if "sk-ant-" in message:
+        message = "org key-helper failed"
+    try:
+        err.write("grazr: %s\n" % message)
+        err.flush()
+    except (OSError, ValueError):
+        pass
+    return 1
+
+
+def _api_mode_flags(arguments):
+    """The flags of `api-mode on`, each once, or None."""
+    options = {"on_exhausted": None, "allow_unattested": False, "entered_by": apimode.USER, "as_json": False}
+    seen, index = set(), 0
+    while index < len(arguments):
+        flag = arguments[index]
+        if flag in seen:
+            return None
+        if flag == "--allow-unattested":
+            options["allow_unattested"] = True
+        elif flag == "--json":
+            options["as_json"] = True
+        elif flag == "--on-exhausted" and index + 1 < len(arguments) and arguments[index + 1] in apimode.ON_EXHAUSTED:
+            options["on_exhausted"] = arguments[index + 1]
+            index += 1
+        elif flag == "--entered-by" and index + 1 < len(arguments) and arguments[index + 1] in apimode.ENTERED_BY:
+            options["entered_by"] = arguments[index + 1]
+            index += 1
+        else:
+            return None
+        seen.add(flag)
+        index += 1
+    return options
+
+
+def api_mode(arguments, runtime=None, now=None):
+    """`api-mode on|off|status`: interactive sessions on the credit pool."""
+    verb, rest = (arguments[0], list(arguments[1:])) if arguments else ("", [])
+    if verb == "on" and _api_mode_flags(rest) is not None:
+        return api_mode_on(runtime, now=now, **_api_mode_flags(rest))
+    if verb == "off" and rest in ([], ["--json"]):
+        return api_mode_off(runtime, as_json=bool(rest), now=now)
+    if verb == "status" and rest in ([], ["--json"]):
+        return api_mode_status(runtime, as_json=bool(rest), now=now)
+    print(API_MODE_USAGE, file=sys.stderr)
+    return 2
+
+
+def _api_report(runtime, now):
+    return apimode.report(orgs.load(runtime.state_dir), now,
+                          claude.key_helper_installed(runtime.paths.config_dir, _helper_command(runtime.state_dir)))
+
+
+def _api_reply(as_json, ok, runtime=None, now=None, error=None, lines=(), warnings=()):
+    if as_json:
+        reply = {"ok": ok, "lines": list(lines), "warnings": list(warnings)}
+        if ok:
+            reply["api_mode"] = _api_report(runtime, now)
+        else:
+            reply["error"] = error
+        print(json.dumps(reply))
+    else:
+        for line in list(warnings) + list(lines):
+            print(line)
+        if not ok:
+            print("grazr: %s" % error)
+    return 0 if ok else 1
+
+
+def _api_turn_on(runtime, on_exhausted, allow_unattested, entered_by, now):
+    """Point Claude's apiKeyHelper at this engine and make API mode on.
+    Returns (lines, warnings); raises ValueError or RuntimeError to refuse."""
+    paths, _, state_dir, _ = runtime
+    command = _helper_command(state_dir)
+    conflicts = claude.auth_conflicts(paths.config_dir, ours=(command, _backup_command(state_dir)))
+    if conflicts:
+        raise ValueError("Claude's settings put it on a key or endpoint grazr did not write (%s). Remove that "
+                         "first; API mode changes nothing" % "; ".join(conflicts))
+    warnings = []
+    with orgs.changing(state_dir, now) as data:
+        state = apimode.mode(data)
+        skipped = apimode.skipped_unattested(data, now, allow_unattested)
+        if skipped:
+            warnings.append(UNATTESTED_API_WARNING % (
+                ", ".join(record["label"] for record in skipped), "s" if len(skipped) == 1 else "ve",
+                "They are left out of API mode, and `grazr run` still uses them. Once the Console shows neither: "
+                "grazr org set LABEL attested yes; or turn API mode on with --allow-unattested"))
+        if allow_unattested:
+            unattested = [record for record in orgs.usable(data, now) if not apimode.attested(record)]
+            if unattested:
+                warnings.append(UNATTESTED_API_WARNING % (
+                    ", ".join(record["label"] for record in unattested), "s" if len(unattested) == 1 else "ve",
+                    "--allow-unattested takes them into interactive use anyway"))
+        found = apimode.candidates(data, now, allow_unattested)
+        if not found:
+            raise ValueError("No organization of the credit pool can take interactive use%s, so API mode stays off"
+                             % (" (left out for want of an attestation: %s)"
+                                % ", ".join(record["label"] for record in skipped) if skipped else ""))
+        current = orgs.by_id(data, state["active"])
+        record = current if apimode.usable(data, current, now, allow_unattested) else found[0]
+        claude.install_key_helper(paths.config_dir, _backup_path(state_dir), command,
+                                  {apimode.TTL_ENV: str(apimode.TTL_MS)})
+        if not state["enabled"]:
+            apimode.forget_sessions(state_dir)
+            state.update(since=orgs.iso(now), previous=None, rotated_at=None)
+        state.update(enabled=True, on_exhausted=on_exhausted or state["on_exhausted"], entered_by=entered_by,
+                     allow_unattested=allow_unattested)
+        _api_move(data, state, record, now)
+    for name in claude.FOREIGN_AUTH_ENV:
+        if os.environ.get(name):
+            warnings.append("Your environment sets %s, which Claude Code takes before the apiKeyHelper: a "
+                            "Claude started from it does not use the pool" % name)
+    if not claude.statusline_installed(paths.config_dir, _record_path(state_dir), state_dir):
+        warnings.append("The status line is not grazr's, so interactive spend is not booked. Run the connect "
+                        "action")
+    if not claude.failure_hook_installed(paths.config_dir, _failure_command(state_dir)):
+        warnings.append("The failure hook is not connected, so an organization out of credits is not left. Run "
+                        "the connect action")
+    lines = [
+        "API mode on: interactive sessions use %s, then the next organization of the credit pool; when none is "
+        "left, %s" % (record["label"], "back to the subscription" if state["on_exhausted"] == apimode.SUBSCRIPTION
+                      else "they stop until one renews"),
+        API_PAUSED,
+        "A running Claude Code session switches when it reloads settings.json, a new one from its start",
+    ]
+    return lines, warnings
+
+
+def _api_turn_off(runtime, now):
+    """Put Claude's settings back and make API mode off. Returns the lines to
+    say, [] when it was off with nothing to put back; creates nothing then."""
+    paths, _, state_dir, _ = runtime
+    if not _api_mode_on_here(state_dir) and not os.path.exists(_backup_path(state_dir)):
+        return []
+    with orgs.changing(state_dir, now) as data:
+        state = apimode.mode(data)
+        lines = claude.uninstall_key_helper(paths.config_dir, _backup_path(state_dir))
+        if state["enabled"]:
+            state.update(enabled=False, since=None)
+            apimode.keep(data, state)
+    apimode.forget_sessions(state_dir)
+    return ["API mode off: interactive sessions are back on %s, and its rotation resumes"
+            % _subscription_name(paths)] + lines
+
+
+def api_mode_on(runtime=None, on_exhausted=None, allow_unattested=False, entered_by=apimode.USER, as_json=False,
+                now=None):
+    home = managed_claude_home()
+    if home:
+        return _api_reply(as_json, False, error="this terminal %s" % (MANAGED_NOTICE % home))
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    try:
+        lines, warnings = _api_turn_on(runtime, on_exhausted, allow_unattested, entered_by, now)
+    except (RuntimeError, ValueError, OSError) as error:
+        return _api_reply(as_json, False, error=str(error))
+    return _api_reply(as_json, True, runtime, now, lines=lines, warnings=warnings)
+
+
+def api_mode_off(runtime=None, as_json=False, now=None):
+    """Idempotent: off with nothing to put back says so and succeeds."""
+    home = managed_claude_home()
+    if home:
+        return _api_reply(as_json, False, error="this terminal %s" % (MANAGED_NOTICE % home))
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    try:
+        lines = _api_turn_off(runtime, now) or ["API mode is off"]
+    except (RuntimeError, ValueError, OSError) as error:
+        return _api_reply(as_json, False, error=str(error))
+    return _api_reply(as_json, True, runtime, now, lines=lines)
+
+
+def api_mode_status(runtime=None, as_json=False, now=None):
+    """What `pool.api_mode` of `status --json` says; reads no key."""
+    runtime = runtime or _runtime()
+    now = now or datetime.now(timezone.utc)
+    report = _api_report(runtime, now)
+    if as_json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(_describe_api_mode(report))
+    return 0
+
+
+def _describe_api_mode(report):
+    if not report["enabled"]:
+        line = "API mode: off"
+        if report["next"]:
+            line += " (grazr api-mode on puts interactive sessions on %s)" % report["next"]["label"]
+    else:
+        line = "API mode: on, %s%s; when used up: %s. %s" % (
+            "using %s" % report["active"]["label"] if report["active"] else "no organization usable now",
+            ", next %s" % report["next"]["label"] if report["next"] else "",
+            "back to the subscription" if report["on_exhausted"] == apimode.SUBSCRIPTION else "stop",
+            API_PAUSED.split(": ", 1)[1].capitalize())
+        if not report["helper_installed"]:
+            line += ". The key helper is not in settings.json: run grazr api-mode on again"
+    if report["skipped_unattested"]:
+        line += "; left out for want of an attestation: %s" % ", ".join(
+            entry["label"] for entry in report["skipped_unattested"])
+    return line
 
 
 def run(arguments, runtime=None, **seams):

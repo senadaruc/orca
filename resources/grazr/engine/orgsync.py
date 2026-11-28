@@ -15,6 +15,9 @@ An organization is the same one on two hosts by its organization id when
 both know it, else by its key's fingerprint; never by label, which is each
 host's own name for it. An import keeps the exporting host's record id when
 it is free here, so a moved organization has the same id on both.
+
+API mode (`api_mode` in orgs.json, see apimode.py) is each host's own: no
+document carries it, and an `api_mode` in one is ignored.
 """
 
 import itertools

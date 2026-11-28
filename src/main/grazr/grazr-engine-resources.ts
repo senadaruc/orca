@@ -13,7 +13,8 @@ export const GRAZR_ENGINE_FILES = [
   'shim.py',
   'orgs.py',
   'orgsync.py',
-  'orgrun.py'
+  'orgrun.py',
+  'apimode.py'
 ] as const
 
 export function resolveGrazrEngineRoot(options: {

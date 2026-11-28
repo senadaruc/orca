@@ -169,6 +169,11 @@ def _moment(day_date):
     return datetime.combine(day_date, time(0), tzinfo=timezone.utc)
 
 
+def renewal_moment(record, now):
+    """When the record's next cycle begins."""
+    return _moment(next_renewal(record["renews_day"], now))
+
+
 def iso(moment):
     return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -574,6 +579,12 @@ def named(data, label):
     return next((record for record in organizations(data) if record["label"] == label), None)
 
 
+def by_id(data, identifier):
+    """The usable record with this id, or None."""
+    record = data["organizations"].get(identifier) if isinstance(identifier, str) else None
+    return record if _well_formed(record) else None
+
+
 def with_fingerprint(data, value):
     return next((
         record for record in organizations(data)
@@ -618,6 +629,11 @@ def append_run(state_dir, entry):
     newest LEDGER_KEEP are kept. Takes the lock itself."""
     with locked(state_dir):
         _append_run(state_dir, entry)
+
+
+def append_run_held(state_dir, entry):
+    """append_run for a caller that holds the lock already, as `changing` does."""
+    _append_run(state_dir, entry)
 
 
 def _append_run(state_dir, entry):

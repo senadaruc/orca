@@ -955,6 +955,128 @@ def _group_state(group):
     return _state_label(_grazr_failure_state(group))
 
 
+# API mode: Claude takes its key from `apiKeyHelper` in the user settings,
+# ahead of the claude.ai login, and these env names outrank or reroute it.
+KEY_HELPER = "apiKeyHelper"
+FOREIGN_AUTH_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
+_SETTINGS_FILES = ("settings.json", "settings.local.json")
+
+
+def auth_conflicts(config_dir, ours=()):
+    """"settings.json: apiKeyHelper"-style names of what in the user's settings
+    would put Claude on another key than grazr's helper: an apiKeyHelper that
+    is not one of `ours`, or one of FOREIGN_AUTH_ENV in `env`. Names only,
+    never a value. A file that is not valid JSON counts as one."""
+    found = []
+    for name in _SETTINGS_FILES:
+        path = os.path.join(config_dir, name)
+        try:
+            with open(path) as handle:
+                settings = json.load(handle)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            found.append("%s: not valid JSON" % name)
+            continue
+        if not isinstance(settings, dict):
+            continue
+        helper = settings.get(KEY_HELPER)
+        if str(helper or "").strip() and helper not in ours:
+            found.append("%s: %s" % (name, KEY_HELPER))
+        env = settings.get("env")
+        if isinstance(env, dict):
+            found += ["%s: env %s" % (name, key) for key in FOREIGN_AUTH_ENV if str(env.get(key) or "").strip()]
+    return found
+
+
+def key_helper_installed(config_dir, command):
+    try:
+        return _read_settings(config_dir).get(KEY_HELPER) == command
+    except RuntimeError:
+        return False
+
+
+def install_key_helper(config_dir, backup_path, command, env):
+    """Point apiKeyHelper at `command` and set `env` ({name: value}) in the
+    settings' env block, remembering in backup_path what each key held, or
+    that it was absent, so uninstall_key_helper puts it back exactly. Run
+    again while installed, it keeps the first backup."""
+    path = os.path.join(config_dir, "settings.json")
+    settings = _read_settings(config_dir)
+    current_env = settings.get("env")
+    if current_env is not None and not isinstance(current_env, dict):
+        raise RuntimeError("settings.json has an \"env\" that is not an object, not touching it")
+    recorded = _read_record(backup_path)
+    if not (isinstance(recorded, dict) and recorded.get("command") == settings.get(KEY_HELPER)
+            and isinstance(recorded.get("previous"), dict)):
+        recorded = {
+            "file_existed": os.path.exists(path),
+            "env_existed": current_env is not None,
+            "previous": {
+                KEY_HELPER: _held(settings, KEY_HELPER),
+                "env": {name: _held(current_env or {}, name) for name in env},
+            },
+        }
+    recorded.update({"command": command, "written": {KEY_HELPER: command, "env": dict(env)}})
+    atomic.write(backup_path, json.dumps(recorded, sort_keys=True))
+    settings[KEY_HELPER] = command
+    target = settings.setdefault("env", {})
+    for name, value in env.items():
+        target[name] = value
+    _write_settings(config_dir, settings)
+    return "API key helper connected"
+
+
+def _held(mapping, name):
+    return {"present": True, "value": mapping[name]} if name in mapping else {"present": False}
+
+
+def _put_back(mapping, name, held):
+    if held.get("present"):
+        mapping[name] = held.get("value")
+    else:
+        mapping.pop(name, None)
+
+
+def uninstall_key_helper(config_dir, backup_path):
+    """Put back what install_key_helper changed. A key the user changed since
+    is left as it is, and said so. Returns the lines to say, or [] when grazr
+    had installed nothing."""
+    recorded = _read_record(backup_path)
+    if not isinstance(recorded, dict) or not isinstance(recorded.get("previous"), dict):
+        return []
+    path = os.path.join(config_dir, "settings.json")
+    settings = _read_settings(config_dir)
+    written = recorded.get("written") or {}
+    previous = recorded["previous"]
+    lines, changed = [], False
+    if KEY_HELPER in settings and settings[KEY_HELPER] == written.get(KEY_HELPER):
+        _put_back(settings, KEY_HELPER, previous.get(KEY_HELPER) or {})
+        changed = True
+    elif KEY_HELPER in settings:
+        lines.append("settings.json's apiKeyHelper is no longer grazr's, so it was left as it is")
+    env = settings.get("env")
+    for name, value in (written.get("env") or {}).items():
+        if isinstance(env, dict) and name in env and env[name] == value:
+            _put_back(env, name, (previous.get("env") or {}).get(name) or {})
+            changed = True
+        elif isinstance(env, dict) and name in env:
+            lines.append("settings.json's env %s was changed since, so it was left as it is" % name)
+    if isinstance(env, dict) and not env and not recorded.get("env_existed"):
+        del settings["env"]
+        changed = True
+    if changed:
+        if not settings and not recorded.get("file_existed"):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+        else:
+            _write_settings(config_dir, settings)
+    os.remove(backup_path)
+    return ["API key helper disconnected"] + lines
+
+
 def _read_record(record_path):
     try:
         with open(record_path) as handle:
