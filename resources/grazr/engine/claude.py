@@ -698,10 +698,15 @@ def runs_grazr(entry):
     return "grazr.py" in command and "statusline" in command
 
 
-def shim_parts(command):
-    """(entry, state_dir) when command is grazr's own shim, else None. A shim is
-    NAME=value pairs from SHIM_VARS, python, a grazr.py path, then statusline or
-    failure, and nothing more. state_dir is "" when the shim carries none."""
+# The entry points a one-word shim may run: the status line and the hooks.
+SHIM_ENTRIES = ("statusline", "failure", "cost")
+HELPER_ENTRY = ["org", "key-helper"]
+
+
+def _engine_parts(command):
+    """(state_dir, engine path, entry words) when command is NAME=value pairs
+    from SHIM_VARS, python and a grazr.py path, else None. state_dir is ""
+    when the command carries none."""
     if isinstance(command, dict):
         command = command.get("command")
     if not isinstance(command, str):
@@ -715,11 +720,19 @@ def shim_parts(command):
         name, value = words.pop(0).split("=", 1)
         if name in STATE_DIR_VARS:
             state_dir = value
-    if len(words) != 3 or not words[0].endswith(("python3", "python")):
+    if len(words) < 3 or not words[0].endswith(("python3", "python")) or not words[1].endswith("grazr.py"):
         return None
-    if not words[1].endswith("grazr.py") or words[2] not in ("statusline", "failure"):
+    return state_dir, words[1], words[2:]
+
+
+def shim_parts(command):
+    """(entry, state_dir) when command is grazr's own shim, else None. A shim is
+    NAME=value pairs from SHIM_VARS, python, a grazr.py path, then one of
+    SHIM_ENTRIES, and nothing more. state_dir is "" when the shim carries none."""
+    parts = _engine_parts(command)
+    if parts is None or len(parts[2]) != 1 or parts[2][0] not in SHIM_ENTRIES:
         return None
-    return words[2], state_dir
+    return parts[2][0], parts[0]
 
 
 def is_shim(command):
@@ -907,8 +920,8 @@ def foreign_owner(config_dir, shim, failure_command):
     return foreign_statusline(config_dir, shim) or foreign_failure_hook(config_dir, failure_command)
 
 
-def _failure_group_command(group):
-    """The command of a group grazr wrote, which holds only its own failure
+def _shim_group_command(group, entry):
+    """The command of a group grazr wrote, which holds only its own `entry`
     shim, whatever else the hook says. None for any other group."""
     if not isinstance(group, dict) or not isinstance(group.get("hooks"), list) or len(group["hooks"]) != 1:
         return None
@@ -916,7 +929,7 @@ def _failure_group_command(group):
     if not isinstance(hook, dict):
         return None
     parts = shim_parts(hook.get("command"))
-    return hook["command"] if parts is not None and parts[0] == "failure" else None
+    return hook["command"] if parts is not None and parts[0] == entry else None
 
 
 def _is_grazr_failure_command(command):
@@ -944,7 +957,7 @@ def _grazr_failure_state(group):
 
 
 def _is_our_failure_group(group, command):
-    return same_owner(_failure_group_command(group), command)
+    return same_owner(_shim_group_command(group, "failure"), command)
 
 
 def _is_foreign_failure_group(group, command):
@@ -989,23 +1002,115 @@ def auth_conflicts(config_dir, ours=()):
     return found
 
 
+def _same_helper(installed, command):
+    """Both run grazr's `org key-helper` with one state dir, and the engine the
+    installed one names is there. The notifier and the engine's path are the
+    process's that wrote it, so a reader with another environment still
+    recognises its own helper."""
+    mine, theirs = _engine_parts(installed), _engine_parts(command)
+    if mine is None or theirs is None or mine[2] != HELPER_ENTRY or theirs[2] != HELPER_ENTRY:
+        return False
+    if _normal_dir(mine[0]) != _normal_dir(theirs[0]):
+        return False
+    return os.path.isfile(os.path.expanduser(os.path.expandvars(mine[1])))
+
+
 def key_helper_installed(config_dir, command):
+    """settings.json's apiKeyHelper is this grazr's: `command`, or the same
+    helper written from another environment."""
     try:
-        return _read_settings(config_dir).get(KEY_HELPER) == command
+        installed = _read_settings(config_dir).get(KEY_HELPER)
+    except RuntimeError:
+        return False
+    return installed == command or _same_helper(installed, command)
+
+
+# API mode books what headless sessions spend from these hooks, which run
+# where no status line does: in `claude -p` and in stream-json SDK sessions.
+COST_HOOK_EVENTS = ("Stop", "SessionStart", "SessionEnd")
+
+
+def _cost_group(command):
+    return {"hooks": [{"type": "command", "command": command}]}
+
+
+def _hook_lists(settings, create):
+    """settings' hooks object and its COST_HOOK_EVENTS lists, refusing a shape
+    that is not grazr's to rewrite. None when there are none and not `create`."""
+    hooks = settings.get("hooks")
+    if hooks is None:
+        if not create:
+            return None
+        hooks = settings["hooks"] = {}
+    if not isinstance(hooks, dict):
+        raise RuntimeError("settings.json has a \"hooks\" that is not an object, not touching it")
+    for event in COST_HOOK_EVENTS:
+        if hooks.get(event) is not None and not isinstance(hooks[event], list):
+            raise RuntimeError("settings.json has a %s that is not a list, not touching it" % event)
+    return hooks
+
+
+def _has_cost_hooks(settings, command):
+    hooks = settings.get("hooks")
+    return isinstance(hooks, dict) and all(
+        isinstance(hooks.get(event), list) and any(_is_our_cost_group(group, command) for group in hooks[event])
+        for event in COST_HOOK_EVENTS)
+
+
+def _add_cost_hooks(settings, command):
+    """Ours on every event, one group each, after whatever is there. One of
+    ours from another checkout path is replaced rather than doubled."""
+    hooks = _hook_lists(settings, create=True)
+    for event in COST_HOOK_EVENTS:
+        groups = hooks.get(event) or []
+        if _cost_group(command) in groups:
+            continue
+        hooks[event] = [group for group in groups if not _is_our_cost_group(group, command)] + [_cost_group(command)]
+
+
+def _remove_cost_hooks(settings, command):
+    """Take ours out of every event, dropping an event left empty. Returns
+    whether anything was removed."""
+    hooks = _hook_lists(settings, create=False)
+    removed = False
+    for event in COST_HOOK_EVENTS if hooks is not None else ():
+        groups = hooks.get(event)
+        if not groups or not any(_is_our_cost_group(group, command) for group in groups):
+            continue
+        kept = [group for group in groups if not _is_our_cost_group(group, command)]
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
+        removed = True
+    return removed
+
+
+def _is_our_cost_group(group, command):
+    return same_owner(_shim_group_command(group, "cost"), command)
+
+
+def cost_hooks_installed(config_dir, command):
+    """Matched by state dir, as the failure hook is."""
+    try:
+        return _has_cost_hooks(_read_settings(config_dir), command)
     except RuntimeError:
         return False
 
 
-def install_key_helper(config_dir, backup_path, command, env):
-    """Point apiKeyHelper at `command` and set `env` ({name: value}) in the
-    settings' env block, remembering in backup_path what each key held, or
-    that it was absent, so uninstall_key_helper puts it back exactly. Run
-    again while installed, it keeps the first backup."""
+def install_key_helper(config_dir, backup_path, command, env, hook_command=None):
+    """Point apiKeyHelper at `command`, set `env` ({name: value}) in the
+    settings' env block and, with hook_command, add the cost hooks,
+    remembering in backup_path what each key held, or that it was absent, so
+    uninstall_key_helper puts it back exactly. Run again while installed, it
+    keeps the first backup."""
     path = os.path.join(config_dir, "settings.json")
     settings = _read_settings(config_dir)
     current_env = settings.get("env")
     if current_env is not None and not isinstance(current_env, dict):
         raise RuntimeError("settings.json has an \"env\" that is not an object, not touching it")
+    if hook_command:
+        _hook_lists(settings, create=False)
     recorded = _read_record(backup_path)
     if not (isinstance(recorded, dict) and recorded.get("command") == settings.get(KEY_HELPER)
             and isinstance(recorded.get("previous"), dict)):
@@ -1017,14 +1122,44 @@ def install_key_helper(config_dir, backup_path, command, env):
                 "env": {name: _held(current_env or {}, name) for name in env},
             },
         }
-    recorded.update({"command": command, "written": {KEY_HELPER: command, "env": dict(env)}})
+    # A backup from before the cost hooks has no word on hooks; until they are added, settings say it.
+    recorded.setdefault("hooks_existed", "hooks" in settings)
+    written = {KEY_HELPER: command, "env": dict(env)}
+    if hook_command:
+        written["hooks"] = hook_command
+    recorded.update({"command": command, "written": written})
     atomic.write(backup_path, json.dumps(recorded, sort_keys=True))
     settings[KEY_HELPER] = command
     target = settings.setdefault("env", {})
     for name, value in env.items():
         target[name] = value
+    if hook_command:
+        _add_cost_hooks(settings, hook_command)
     _write_settings(config_dir, settings)
     return "API key helper connected"
+
+
+def repair_cost_hooks(config_dir, backup_path, helper_command, hook_command):
+    """Add the cost hooks to an API mode turned on before there were any:
+    only while backup_path says grazr turned it on and settings.json's
+    apiKeyHelper is still this grazr's, and never touching the helper or env.
+    The backup learns of them first, so `off` takes them out again. Returns
+    whether settings.json was written."""
+    recorded = _read_record(backup_path)
+    if not isinstance(recorded, dict) or not isinstance(recorded.get("previous"), dict):
+        return False
+    settings = _read_settings(config_dir)
+    if _has_cost_hooks(settings, hook_command) or not (
+            settings.get(KEY_HELPER) == helper_command or _same_helper(settings.get(KEY_HELPER), helper_command)):
+        return False
+    _hook_lists(settings, create=False)
+    recorded.setdefault("hooks_existed", "hooks" in settings)
+    written = recorded.get("written") if isinstance(recorded.get("written"), dict) else {}
+    recorded["written"] = dict(written, hooks=hook_command)
+    atomic.write(backup_path, json.dumps(recorded, sort_keys=True))
+    _add_cost_hooks(settings, hook_command)
+    _write_settings(config_dir, settings)
+    return True
 
 
 def _held(mapping, name):
@@ -1038,10 +1173,11 @@ def _put_back(mapping, name, held):
         mapping.pop(name, None)
 
 
-def uninstall_key_helper(config_dir, backup_path):
-    """Put back what install_key_helper changed. A key the user changed since
-    is left as it is, and said so. Returns the lines to say, or [] when grazr
-    had installed nothing."""
+def uninstall_key_helper(config_dir, backup_path, hook_command=None):
+    """Put back what install_key_helper changed, and take out the cost hooks
+    of hook_command's grazr. A key the user changed since is left as it is,
+    and said so. Returns the lines to say, or [] when grazr had installed
+    nothing."""
     recorded = _read_record(backup_path)
     if not isinstance(recorded, dict) or not isinstance(recorded.get("previous"), dict):
         return []
@@ -1050,6 +1186,18 @@ def uninstall_key_helper(config_dir, backup_path):
     written = recorded.get("written") or {}
     previous = recorded["previous"]
     lines, changed = [], False
+    hook_command = hook_command or written.get("hooks")
+    try:
+        removed = bool(hook_command) and _remove_cost_hooks(settings, hook_command)
+    except RuntimeError as refusal:
+        # The helper still has to go back, so a hooks object of the wrong shape only keeps its own.
+        removed = False
+        lines.append("%s, so its hooks were left as they are" % str(refusal).replace(", not touching it", ""))
+    if removed:
+        changed = True
+        # A backup from before the cost hooks never had them added, so it never empties hooks.
+        if not settings["hooks"] and recorded.get("hooks_existed") is False:
+            del settings["hooks"]
     if KEY_HELPER in settings and settings[KEY_HELPER] == written.get(KEY_HELPER):
         _put_back(settings, KEY_HELPER, previous.get(KEY_HELPER) or {})
         changed = True

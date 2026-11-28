@@ -2,7 +2,8 @@
 
 Entry points: statusline (Claude's status-line command, after every message),
 decide (detached from it), failure (Claude's StopFailure hook) and recover
-(detached from it), tag (a Herdr event), install, uninstall and swap
+(detached from it), cost (Claude's Stop, SessionStart and SessionEnd hooks in
+API mode), tag (a Herdr event), install, uninstall and swap
 (Herdr actions), enrol and status (popup panes), and run, a headless
 command on the API credit pool (orgrun.py). All Herdr I/O lives here.
 Claude's own files live in claude.py, the accounts grazr enrolled in
@@ -13,6 +14,7 @@ is core.decide.
 import contextlib
 import fcntl
 import getpass
+import io
 import json
 import os
 import shlex
@@ -44,7 +46,7 @@ Config = namedtuple(
 Runtime = namedtuple("Runtime", "paths store state_dir config")
 
 # Reported by `status --json`.
-VERSION = "0.4.7+fork.24"
+VERSION = "0.4.7+fork.25"
 
 DEFAULT_CONFIG = """\
 # Rotate when a limit group has less than this percent left.
@@ -1667,7 +1669,7 @@ def _dispatch(argv):
         "statusline": statusline, "decide": decide, "install": install, "uninstall": uninstall,
         "status": status, "enrol": enrol, "swap": swap, "tag": tag, "failure": failure,
         "refresh": refresh, "pins-install": pins_install, "pins-uninstall": pins_uninstall,
-        "notices-drain": notices_drain,
+        "notices-drain": notices_drain, "cost": cost_hook,
     }
     command = argv[1] if len(argv) > 1 else ""
     if command == "org":
@@ -2054,6 +2056,7 @@ def _pool_report(state_dir, everyone, now, config_dir=None):
         orgs.settle_leftover_runs(state_dir, now)
     except (OSError, ValueError):
         pass
+    _api_settle_sessions(state_dir, now)
     try:
         data = orgs.load(state_dir)
         pool = orgs.report(
@@ -2062,8 +2065,8 @@ def _pool_report(state_dir, everyone, now, config_dir=None):
         )
         if pool is None:
             return None
-        installed = config_dir is not None and claude.key_helper_installed(config_dir, _helper_command(state_dir))
-        pool["api_mode"] = apimode.report(data, now, installed)
+        installed = _api_installed(state_dir, config_dir) if config_dir is not None else (False, False)
+        pool["api_mode"] = apimode.report(data, now, *installed)
         active = pool["api_mode"]["active"]
         for row in pool["organizations"]:
             row["active"] = active is not None and row["id"] == active["id"]
@@ -2229,6 +2232,7 @@ def _last_rotation(state_dir):
 
 def status(runtime=None, as_json=False, wait=True):
     runtime = runtime or _runtime()
+    _repair_cost_hooks(runtime)
     if as_json:
         # The Orca plugin reads this over a pipe, so nothing else is printed.
         print(json.dumps(status_report(runtime), indent=2, sort_keys=True))
@@ -3272,6 +3276,27 @@ def _helper_command(state_dir):
     return _shim_command(state_dir, "org key-helper")
 
 
+def _cost_command(state_dir):
+    """What the Stop, SessionStart and SessionEnd hooks of API mode run."""
+    return _shim_command(state_dir, "cost")
+
+
+def _repair_cost_hooks(runtime):
+    """API mode turned on before it added the cost hooks gets them now, once,
+    while its helper is still in settings.json. Never raises."""
+    paths, _, state_dir, _ = runtime
+    try:
+        if not os.path.exists(_backup_path(state_dir)) or not _api_mode_on_here(state_dir):
+            return
+        if claude.repair_cost_hooks(paths.config_dir, _backup_path(state_dir), _helper_command(state_dir),
+                                    _cost_command(state_dir)):
+            _log(state_dir, datetime.now(timezone.utc), "API mode: added the hooks that book headless sessions")
+    except Exception as error:  # noqa: BLE001 -- a repair must never cost the key or the report
+        line = "API mode: could not add the hooks that book headless sessions (%s)" % type(error).__name__
+        if not _logged_last(state_dir, line):
+            _log(state_dir, datetime.now(timezone.utc), line)
+
+
 def _backup_path(state_dir):
     return os.path.join(state_dir, orgs.DIR, apimode.BACKUP)
 
@@ -3331,7 +3356,7 @@ def _api_settle(runtime, data, now, notices, refused=False):
         return after
     if state["on_exhausted"] == apimode.SUBSCRIPTION:
         try:
-            claude.uninstall_key_helper(paths.config_dir, _backup_path(state_dir))
+            claude.uninstall_key_helper(paths.config_dir, _backup_path(state_dir), _cost_command(state_dir))
         except (RuntimeError, OSError) as error:
             body = "API credits used up, but settings.json could not be put back (%s). Run: grazr api-mode off" % error
         else:
@@ -3381,12 +3406,9 @@ def _api_statusline(runtime, payload, now=None):
                 if sent is not None:
                     session, cost, duration = sent
                     sessions = apimode.load_sessions(state_dir, now)
-                    for record, usd in apimode.book_session(data, state, sessions, session, cost, duration, now):
-                        orgs.append_run_held(state_dir, {
-                            "run_id": "statusline-%s" % os.urandom(8).hex(), "org": record["id"],
-                            "at": orgs.iso(now), "cost_usd": None if usd is None else float(usd),
-                            "source": "statusline", "exit": None, "requests": None, "session_id": session,
-                        })
+                    booked = apimode.book_session(data, state, sessions, session, cost, duration, now)
+                    _ledger(state_dir, [(record, usd, "statusline", session) for record, usd in booked], now)
+                    _ledger(state_dir, apimode.settle_sessions(data, state, sessions, now, skip=session), now)
                     apimode.save_sessions(state_dir, sessions)
                 _api_settle(runtime, data, now, notices)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
@@ -3395,6 +3417,77 @@ def _api_statusline(runtime, payload, now=None):
             _log(state_dir, now, line)
     _post(state_dir, notices, now)
     return True
+
+
+def _ledger(state_dir, booked, now):
+    """One ledger line per (record, USD or None, source, session id), under the pool's lock."""
+    for record, usd, source, session in booked:
+        orgs.append_run_held(state_dir, {
+            "run_id": "%s-%s" % ("statusline" if source == "statusline" else "session", os.urandom(8).hex()),
+            "org": record["id"], "at": orgs.iso(now), "cost_usd": None if usd is None else float(usd),
+            "source": source, "exit": None, "requests": None, "session_id": session,
+        })
+
+
+def cost_hook(runtime=None, payload=None, now=None):
+    """Claude's Stop, SessionStart and SessionEnd hooks in API mode, which run
+    in headless and stream-json sessions too, where no status line does.
+    Books what the transcript says the session spent, and notes each turn's
+    organization until it does. Always silent and always 0: Claude reads a
+    hook's stdout, and a SessionStart's as context for the model."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            payload = sys.stdin.read() if payload is None else payload
+            # A pooled run books its own telemetry; a managed or pinned pane is not on the pool.
+            if managed_claude_home() or pooled_run() or os.environ.get(pins.ENV_PIN):
+                return 0
+            if not _api_mode_on_here(runtime.state_dir if runtime else _state_dir()):
+                return 0
+            _api_cost(runtime or _runtime(), payload, now)
+    except Exception:  # noqa: BLE001 -- a hook must never cost the session
+        pass
+    return 0
+
+
+def _api_cost(runtime, payload, now=None):
+    state_dir = runtime.state_dir
+    now = now or datetime.now(timezone.utc)
+    sent = apimode.hook_payload(payload)
+    if sent is None:
+        return
+    event, session, transcript, source = sent
+    notices = []
+    try:
+        with orgs.changing(state_dir, now) as data:
+            state = apimode.mode(data)
+            if not state["enabled"]:
+                return
+            sessions = apimode.load_sessions(state_dir, now)
+            _ledger(state_dir, apimode.book_hook(data, state, sessions, event, session, transcript, source, now), now)
+            _ledger(state_dir, apimode.settle_sessions(data, state, sessions, now, skip=session), now)
+            apimode.save_sessions(state_dir, sessions)
+            _api_settle(runtime, data, now, notices)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        line = "API mode: could not book the session's spend (%s)" % type(error).__name__
+        if not _logged_last(state_dir, line):
+            _log(state_dir, now, line)
+    _post(state_dir, notices, now)
+
+
+def _api_settle_sessions(state_dir, now):
+    """For `status`: book what sessions that ended since wrote, and turns that
+    will never get a figure as unknown. Takes the lock only when one waits."""
+    try:
+        if not _api_mode_on_here(state_dir) or not apimode.waiting(state_dir, now):
+            return
+        with orgs.changing(state_dir, now) as data:
+            state = apimode.mode(data)
+            if state["enabled"]:
+                sessions = apimode.load_sessions(state_dir, now)
+                _ledger(state_dir, apimode.settle_sessions(data, state, sessions, now), now)
+                apimode.save_sessions(state_dir, sessions)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+        pass
 
 
 # Where a StopFailure payload says why; never the assistant's own text.
@@ -3533,6 +3626,8 @@ def org_key_helper(runtime=None, stdout=None, err=None, now=None):
             raise _HelperRefusal("the store holds no API key for %s; add it again: grazr org add" % record["label"])
         stdout.write(key + "\n")
         stdout.flush()
+        # After the key, so Claude Code never waits on it.
+        _repair_cost_hooks(runtime)
         return 0
     except _HelperRefusal as refusal:
         message = str(refusal)
@@ -3587,8 +3682,14 @@ def api_mode(arguments, runtime=None, now=None):
 
 
 def _api_report(runtime, now):
-    return apimode.report(orgs.load(runtime.state_dir), now,
-                          claude.key_helper_installed(runtime.paths.config_dir, _helper_command(runtime.state_dir)))
+    installed = _api_installed(runtime.state_dir, runtime.paths.config_dir)
+    return apimode.report(orgs.load(runtime.state_dir), now, *installed)
+
+
+def _api_installed(state_dir, config_dir):
+    """(helper installed, cost hooks installed) in Claude's settings.json."""
+    return (claude.key_helper_installed(config_dir, _helper_command(state_dir)),
+            claude.cost_hooks_installed(config_dir, _cost_command(state_dir)))
 
 
 def _api_reply(as_json, ok, runtime=None, now=None, error=None, lines=(), warnings=()):
@@ -3639,7 +3740,7 @@ def _api_turn_on(runtime, on_exhausted, allow_unattested, entered_by, now):
         current = orgs.by_id(data, state["active"])
         record = current if apimode.usable(data, current, now, allow_unattested) else found[0]
         claude.install_key_helper(paths.config_dir, _backup_path(state_dir), command,
-                                  {apimode.TTL_ENV: str(apimode.TTL_MS)})
+                                  {apimode.TTL_ENV: str(apimode.TTL_MS)}, _cost_command(state_dir))
         if not state["enabled"]:
             apimode.forget_sessions(state_dir)
             state.update(since=orgs.iso(now), previous=None, rotated_at=None)
@@ -3651,8 +3752,8 @@ def _api_turn_on(runtime, on_exhausted, allow_unattested, entered_by, now):
             warnings.append("Your environment sets %s, which Claude Code takes before the apiKeyHelper: a "
                             "Claude started from it does not use the pool" % name)
     if not claude.statusline_installed(paths.config_dir, _record_path(state_dir), state_dir):
-        warnings.append("The status line is not grazr's, so interactive spend is not booked. Run the connect "
-                        "action")
+        warnings.append("The status line is not grazr's, so interactive spend is booked only when each session "
+                        "ends. Run the connect action")
     if not claude.failure_hook_installed(paths.config_dir, _failure_command(state_dir)):
         warnings.append("The failure hook is not connected, so an organization out of credits is not left. Run "
                         "the connect action")
@@ -3674,7 +3775,7 @@ def _api_turn_off(runtime, now):
         return []
     with orgs.changing(state_dir, now) as data:
         state = apimode.mode(data)
-        lines = claude.uninstall_key_helper(paths.config_dir, _backup_path(state_dir))
+        lines = claude.uninstall_key_helper(paths.config_dir, _backup_path(state_dir), _cost_command(state_dir))
         if state["enabled"]:
             state.update(enabled=False, since=None)
             apimode.keep(data, state)
@@ -3736,6 +3837,8 @@ def _describe_api_mode(report):
             API_PAUSED.split(": ", 1)[1].capitalize())
         if not report["helper_installed"]:
             line += ". The key helper is not in settings.json: run grazr api-mode on again"
+        elif not report.get("cost_hooks_installed"):
+            line += ". The hooks that book headless sessions are not in settings.json: run grazr api-mode on again"
     if report["skipped_unattested"]:
         line += "; left out for want of an attestation: %s" % ", ".join(
             entry["label"] for entry in report["skipped_unattested"])

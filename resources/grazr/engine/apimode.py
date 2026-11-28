@@ -15,13 +15,25 @@ out of credits, and, when none is left, back to the subscription or to a stop.
 This module keeps the per-host state in orgs.json under `api_mode`, and each
 session's last-seen cost beside it. It reads no key and edits no settings:
 grazr.py does both.
+
+A session's cost comes from one of two figures, both Claude Code's own
+cumulative total for the session: the status line's cost.total_cost_usd,
+after every message, and the cost-state record it writes to the transcript
+when the session's process ends (and at /clear, and on a resume, which
+restores the total from it). Headless `claude -p` and stream-json SDK
+sessions run no status line, so for them the Stop, SessionStart and
+SessionEnd hooks note which organization each turn ran on and book the
+transcript's figure when it appears, split over those turns. Both paths
+share one baseline per session, so neither books what the other did.
 """
 
 import json
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP
 
 import atomic
+import orgrun
 import orgs
 
 FIELD = "api_mode"
@@ -31,9 +43,16 @@ USER, AUTO = "user", "auto"
 ENTERED_BY = (USER, AUTO)
 
 # Beside orgs.json, in the pool's owner-only directory.
-SESSIONS = "api-sessions.json"   # {session id: {org, last_cost_usd, updated_at, unknown}}
+# {session id: {org, last_cost_usd, updated_at, unknown, statusline, transcript, scanned, pending, ended_at}}
+SESSIONS = "api-sessions.json"
 BACKUP = "api-mode-backup.json"  # what `api-mode on` changed in settings.json, for `off`
 SESSION_KEEP = timedelta(days=7)
+# Claude writes the transcript's figure before its SessionEnd hook runs, as
+# far as 2.1.332 shows; turns still waiting this long after it never get one.
+ENDED_GRACE = timedelta(minutes=10)
+STOP, SESSION_START, SESSION_END = "Stop", "SessionStart", "SessionEnd"
+# A process that starts on a session; "clear" starts a new session id, "compact" keeps the process.
+NEW_PROCESS = ("startup", "resume")
 
 TTL_ENV = "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"
 TTL_MS = 60000
@@ -143,7 +162,8 @@ def _sessions_path(state_dir):
 
 
 def load_sessions(state_dir, now):
-    """{session id: entry}, less those not seen for SESSION_KEEP."""
+    """{session id: entry}, less those not seen for SESSION_KEEP. One with
+    turns still waiting for a figure stays, for settle_sessions to book."""
     try:
         with open(_sessions_path(state_dir)) as handle:
             sessions = json.load(handle)
@@ -154,9 +174,14 @@ def load_sessions(state_dir, now):
     kept = {}
     for session, entry in sessions.items():
         seen = orgs.parse_time(entry.get("updated_at")) if isinstance(entry, dict) else None
-        if seen is not None and now - seen < SESSION_KEEP:
+        if seen is not None and (now - seen < SESSION_KEEP or _pending(entry)):
             kept[session] = entry
     return kept
+
+
+def waiting(state_dir, now):
+    """Whether a session has turns waiting for a figure; read without the lock."""
+    return any(_pending(entry) for entry in load_sessions(state_dir, now).values())
 
 
 def save_sessions(state_dir, sessions):
@@ -203,9 +228,200 @@ def book_session(data, state, sessions, session, cost, duration_ms, now):
             orgs.book(data, target, delta, now)
             booked.append((target, delta))
         entry["last_cost_usd"] = float(cost)
+        # Its status line books every turn from here, so its hooks note none.
+        entry["statusline"] = True
+        entry.pop("pending", None)
     entry["org"] = target["id"] if target is not None else entry.get("org")
     entry["updated_at"] = orgs.iso(now)
     sessions[session] = entry
+    return booked
+
+
+# Sessions with no status line: what their hooks say.
+
+def hook_payload(payload):
+    """(event, session id, transcript path or None, source) of a Stop,
+    SessionStart or SessionEnd hook payload, or None. Only these are read."""
+    try:
+        sent = json.loads(payload)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(sent, dict) or sent.get("hook_event_name") not in (STOP, SESSION_START, SESSION_END):
+        return None
+    session = sent.get("session_id")
+    if not isinstance(session, str) or not session:
+        return None
+    transcript = sent.get("transcript_path")
+    transcript = transcript if isinstance(transcript, str) and transcript.endswith(".jsonl") else None
+    source = sent.get("source") if isinstance(sent.get("source"), str) else None
+    return sent["hook_event_name"], session, transcript, source
+
+
+def book_hook(data, state, sessions, event, session, transcript, source, now):
+    """One hook of one session: book a figure Claude wrote to its transcript
+    since the last look, then note what the event says. Returns [(record,
+    USD or None, ledger source, session id)].
+
+    A Stop notes a turn on the active organization. A process that starts on
+    the session finds its last figure as the baseline, when it is the first
+    word of the session here, and books the turns of a process before it
+    that ended without a figure (killed) as unknown. A SessionEnd with
+    turns still waiting starts their grace, or books them as unknown at once
+    when there is no transcript to write a figure to."""
+    entry = sessions.get(session) if isinstance(sessions.get(session), dict) else {}
+    first = not entry
+    if transcript and entry.get("transcript") != transcript:
+        entry.update(transcript=transcript, scanned=0)
+    booked = []
+    figure = read_figure(entry, session)
+    if figure is not None:
+        booked += _book_figure(data, state, entry, figure, now, baseline=first and event == SESSION_START)
+    if event == STOP and not entry.get("statusline"):
+        target = orgs.by_id(data, state["active"])
+        if target is not None:
+            pending = _pending(entry)
+            pending[target["id"]] = pending.get(target["id"], 0) + 1
+            entry.update(pending=pending, org=target["id"])
+        entry.pop("ended_at", None)
+    elif event == SESSION_START and source in NEW_PROCESS:
+        booked += _book_unknown(data, entry, now)
+        entry.pop("ended_at", None)
+    elif event == SESSION_END and _pending(entry):
+        if not entry.get("transcript") or not os.path.exists(entry["transcript"]):
+            booked += _book_unknown(data, entry, now)
+        else:
+            entry["ended_at"] = orgs.iso(now)
+    entry["updated_at"] = orgs.iso(now)
+    sessions[session] = entry
+    return [found + (session,) for found in booked]
+
+
+def settle_sessions(data, state, sessions, now, skip=None):
+    """Every other session with turns waiting: book a figure its transcript
+    gained since the last look; with none ENDED_GRACE after its SessionEnd,
+    or when unseen for SESSION_KEEP, book the turns as unknown. Returns what
+    book_hook does."""
+    booked = []
+    for session in sorted(sessions):
+        entry = sessions[session]
+        if session == skip or not isinstance(entry, dict) or not _pending(entry):
+            continue
+        figure = read_figure(entry, session)
+        if figure is not None:
+            found = _book_figure(data, state, entry, figure, now)
+        else:
+            ended = orgs.parse_time(entry.get("ended_at"))
+            seen = orgs.parse_time(entry.get("updated_at"))
+            stale = (ended is not None and now - ended >= ENDED_GRACE) or seen is None or now - seen >= SESSION_KEEP
+            found = _book_unknown(data, entry, now) if stale else []
+        booked += [one + (session,) for one in found]
+    for session in [name for name, entry in sessions.items() if not _pending(entry)]:
+        seen = orgs.parse_time(sessions[session].get("updated_at"))
+        if seen is None or now - seen >= SESSION_KEEP:
+            del sessions[session]
+    return booked
+
+
+def _pending(entry):
+    """{organization id: turns} a session ran since its last figure."""
+    pending = entry.get("pending") if isinstance(entry, dict) else None
+    if not isinstance(pending, dict):
+        return {}
+    return {org: turns for org, turns in pending.items()
+            if isinstance(org, str) and isinstance(turns, int) and not isinstance(turns, bool) and turns > 0}
+
+
+def read_figure(entry, session):
+    """(cumulative cost, start in ms or None) of the last cost-state of
+    `session` its transcript gained since entry["scanned"], or None. Only
+    whole lines are read, and the offset moves past them; a transcript that
+    shrank is read again from its start."""
+    path = entry.get("transcript")
+    if not isinstance(path, str):
+        return None
+    try:
+        size = os.path.getsize(path)
+        offset = entry.get("scanned")
+        offset = offset if isinstance(offset, int) and not isinstance(offset, bool) and 0 <= offset <= size else 0
+        if size == offset:
+            return None
+        with open(path, "rb") as handle:
+            handle.seek(offset)
+            chunk = handle.read(size - offset)
+    except OSError:
+        return None
+    end = chunk.rfind(b"\n")
+    if end < 0:
+        return None
+    entry["scanned"] = offset + end + 1
+    found = None
+    for line in chunk[:end].split(b"\n"):
+        if b'"cost-state"' in line:
+            state = orgrun.cost_state(line.decode("utf-8", "replace"))
+            if state is not None and state[0] in (None, session):
+                found = state[1:]
+    return found
+
+
+def _book_figure(data, state, entry, figure, now, baseline=False):
+    """Book what a figure adds to the session's baseline, split over the
+    organizations of the turns waiting for it by their number of turns, or
+    to the one it last spent when none is waiting. With no baseline yet, a
+    session that began after API mode came on is booked from zero; one that
+    began before carried subscription spend, so its figure is only the
+    baseline, and so is one that went down. Waiting turns that no delta
+    covers are booked as unknown."""
+    cost, start_ms = figure
+    last = _amount(entry.get("last_cost_usd"))
+    if last is not None:
+        delta = cost - last
+    elif baseline:
+        delta = None
+    else:
+        since = orgs.parse_time(state["since"])
+        began = datetime.fromtimestamp(start_ms / 1000, timezone.utc) if start_ms is not None else None
+        delta = cost if since is not None and began is not None and began >= since else None
+    entry["last_cost_usd"] = float(cost)
+    if delta is None or delta < 0:
+        return _book_unknown(data, entry, now)
+    booked = []
+    shares = _shares(data, state, entry, delta) if delta > 0 else []
+    source = "transcript" if len(shares) == 1 else "transcript-split"
+    for record, usd in shares:
+        orgs.book(data, record, usd, now)
+        booked.append((record, usd, source))
+    entry.pop("pending", None)
+    entry.pop("ended_at", None)
+    return booked
+
+
+def _shares(data, state, entry, delta):
+    """[(record, USD)] of a delta over the waiting turns' organizations, the
+    last share taking what rounding left, so they add up to the delta."""
+    pending = {org: turns for org, turns in sorted(_pending(entry).items()) if orgs.by_id(data, org) is not None}
+    if not pending:
+        target = orgs.by_id(data, entry.get("org")) or orgs.by_id(data, state["active"])
+        return [(target, delta)] if target is not None else []
+    total, given, shares = sum(pending.values()), orgs.exact(0), []
+    for index, (org, turns) in enumerate(pending.items()):
+        share = delta - given if index == len(pending) - 1 else \
+            (delta * turns / total).quantize(orgs.MICRO, rounding=ROUND_HALF_UP)
+        given += share
+        shares.append((orgs.by_id(data, org), share))
+    return [(record, usd) for record, usd in shares if usd > 0]
+
+
+def _book_unknown(data, entry, now):
+    """One run of unknown cost on each organization with turns waiting, as
+    `grazr run` books a run whose cost never came."""
+    booked = []
+    for org in sorted(_pending(entry)):
+        record = orgs.by_id(data, org)
+        if record is not None:
+            orgs.book(data, record, None, now)
+            booked.append((record, None, "unknown"))
+    entry.pop("pending", None)
+    entry.pop("ended_at", None)
     return booked
 
 
@@ -240,7 +456,7 @@ def payload_cost(payload):
     return session, total, duration
 
 
-def report(data, now, helper_installed):
+def report(data, now, helper_installed, cost_hooks_installed=False):
     """`pool.api_mode` of `status --json`, from the index alone."""
     state = mode(data)
     allow = state["allow_unattested"]
@@ -260,5 +476,6 @@ def report(data, now, helper_installed):
         "allow_unattested": allow,
         "skipped_unattested": [named(record) for record in skipped_unattested(data, now, allow)],
         "helper_installed": helper_installed,
+        "cost_hooks_installed": cost_hooks_installed,
         "paused_subscription_rotation": state["enabled"],
     }

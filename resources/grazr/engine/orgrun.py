@@ -882,19 +882,34 @@ def transcript_cost(config_dir, session_id):
     try:
         with open(max(found, key=os.path.getmtime), errors="replace") as handle:
             for line in handle:
-                if '"cost-state"' not in line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(entry, dict) and entry.get("type") == "cost-state":
-                    value = _decimal(entry.get("totalCostUSD"))
-                    if value is not None:
-                        total = value
+                found_state = cost_state(line)
+                if found_state is not None:
+                    total = found_state[1]
     except OSError:
         return None
     return total
+
+
+def cost_state(line):
+    """(session id or None, totalCostUSD, startTime in ms or None) of a
+    transcript line that is Claude Code's cost-state record, or None. Claude
+    writes one when a session's process ends, at /clear and on a resume, and
+    restores the total from the last one when the session is resumed."""
+    if '"cost-state"' not in line:
+        return None
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(entry, dict) or entry.get("type") != "cost-state":
+        return None
+    value = _decimal(entry.get("totalCostUSD"))
+    if value is None:
+        return None
+    session = entry.get("sessionId") if isinstance(entry.get("sessionId"), str) else None
+    start = entry.get("startTime")
+    start = start if isinstance(start, (int, float)) and not isinstance(start, bool) and start >= 0 else None
+    return session, value, start
 
 
 # Running it.
