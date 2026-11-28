@@ -87,6 +87,22 @@ describe('runPluginGitSteps', () => {
     }
   )
 
+  it('commits a capture as Orca Handover where git has no identity', async () => {
+    await git(repo, ['config', '--unset', 'user.name'])
+    await git(repo, ['config', '--unset', 'user.email'])
+    const head = await git(repo, ['rev-parse', 'HEAD'])
+    const tree = await git(repo, ['rev-parse', 'HEAD^{tree}'])
+    const made = await runPluginGitSteps({
+      cwd: repo,
+      steps: [{ args: ['commit-tree', tree, '-p', head, '-m', 'handover h_1'] }]
+    })
+    expect(made.completed).toBe(true)
+    const sha = made.steps[0].stdout.trim()
+    expect(await git(repo, ['log', '-1', '--format=%an <%ae>', sha])).toBe(
+      'Orca Handover <handover@orca.invalid>'
+    )
+  })
+
   it('refuses a repository whose own config names an SSH command, before any step runs', async () => {
     await git(repo, ['config', 'core.sshCommand', 'touch /tmp/never'])
     await expect(

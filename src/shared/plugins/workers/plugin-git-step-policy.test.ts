@@ -182,4 +182,26 @@ describe('checkPluginGitStep', () => {
     expect(allowed(['config', '--get', 'user.name'])).toBe(true)
     expect(allowed(['remote', 'add', 'evil', 'https://example.com/x.git'])).toBe(false)
   })
+
+  it('gives commit-tree Orca’s neutral identity only where git has none', () => {
+    const args = ['commit-tree', TREE, '-p', SHA, '-m', 'handover h_1'] as const
+    const unset = pluginGitStepArgv(args[0], args.slice(1), '/tmp/none', { neutralIdentity: true })
+    const set = pluginGitStepArgv(args[0], args.slice(1), '/tmp/none')
+    expect(unset.slice(unset.indexOf('commit-tree') - 4, unset.indexOf('commit-tree'))).toEqual([
+      '-c',
+      'user.name=Orca Handover',
+      '-c',
+      'user.email=handover@orca.invalid'
+    ])
+    expect(set.join(' ')).not.toContain('user.name')
+    expect(set.slice(set.indexOf('commit-tree'))).toEqual([
+      'commit-tree',
+      '--no-gpg-sign',
+      TREE,
+      '-p',
+      SHA,
+      '-m',
+      'handover h_1'
+    ])
+  })
 })

@@ -31,14 +31,29 @@ function pluginGitForcedConfig(noHooksPath: string): string[] {
   ].flatMap(([key, value]) => ['-c', `${key}=${value}`])
 }
 
-/** The argv git runs for a checked step: forced config, the subcommand, forced options, the rest. */
+/** The identity a capture commit gets on a host where git has none; never the plugin's choice. */
+export const PLUGIN_GIT_NEUTRAL_IDENTITY = [
+  'user.name=Orca Handover',
+  'user.email=handover@orca.invalid'
+]
+
+/**
+ * The argv git runs for a checked step: forced config, the subcommand, forced options, the rest.
+ * `neutralIdentity` (for `commit-tree` where no user.name or user.email is set) adds Orca's own.
+ */
 export function pluginGitStepArgv(
   subcommand: PluginGitSubcommand,
   rest: readonly string[],
-  noHooksPath: string
+  noHooksPath: string,
+  options: { neutralIdentity?: boolean } = {}
 ): string[] {
+  const identity =
+    options.neutralIdentity && subcommand === 'commit-tree'
+      ? PLUGIN_GIT_NEUTRAL_IDENTITY.flatMap((entry) => ['-c', entry])
+      : []
   return [
     ...pluginGitForcedConfig(noHooksPath),
+    ...identity,
     subcommand,
     ...pluginGitStepForcedOptions(subcommand),
     ...rest

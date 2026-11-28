@@ -109,6 +109,20 @@ function checkedSteps(steps: readonly GitStepInput[], tempIndex: boolean) {
   })
 }
 
+/** Whether git here has both a user.name and a user.email, from any config it reads. */
+async function hasGitIdentity(
+  run: (args: string[]) => Promise<{ stdout: string }>,
+  noHooksPath: string
+): Promise<boolean> {
+  const set = async (key: string) =>
+    run(pluginGitStepArgv('config', ['--get', key], noHooksPath)).then(
+      (result) => result.stdout.trim() !== '',
+      () => false
+    )
+  const [name, email] = await Promise.all([set('user.name'), set('user.email')])
+  return name && email
+}
+
 /**
  * Refuses a repository whose own config (with its includes) names a program an allowed step would
  * run: incoming content cannot write `.git/config`, but a tampered checkout could. Exit 1 means
@@ -193,7 +207,12 @@ export async function runPluginGitSteps(input: {
       const [, ...rest] = step.args
       let outcome: PluginGitStepOutcome
       try {
-        const result = await run(pluginGitStepArgv(step.subcommand, rest, noHooksPath), step.stdin)
+        const neutralIdentity =
+          step.subcommand === 'commit-tree' && !(await hasGitIdentity(run, noHooksPath))
+        const result = await run(
+          pluginGitStepArgv(step.subcommand, rest, noHooksPath, { neutralIdentity }),
+          step.stdin
+        )
         const stdout = bounded(cleanStdout(step.subcommand, rest, result.stdout), stdoutRoom)
         const stderr = bounded(
           withoutUrlCredentials(result.stderr),
