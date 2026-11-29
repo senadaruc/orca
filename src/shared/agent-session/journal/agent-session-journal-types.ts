@@ -83,7 +83,9 @@ export type AgentJournalMessageItem = {
   from?: AgentMessageSource
   /** Reasoning rows only: absence means unknown, never live. observedAt marks the start. */
   state?: AgentJournalMessageState
-  /** Host-observed message/turn/stream end; absent for history or crash recovery without a live end, so no duration is claimed. */
+  /** Host-observed message/turn/stream end; absent for history or crash recovery without a live end, so no duration is claimed.
+   *  On an assistant reply (which has no `state`): the provider ended it complete; absent while it
+   *  streams or when its turn ended first, interrupted or failed. */
   completedAt?: number
 }
 

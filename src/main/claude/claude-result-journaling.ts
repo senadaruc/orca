@@ -105,11 +105,10 @@ export function journalClaudeResult(
   if (settlesTurn) {
     turn.suppressReopenOnFailure(message.is_error === true)
     corrections.abandon()
-    streamedText.finish({ completedAt: observedAt })
-    context.settle(
-      message,
-      commandResult?.end ?? claudeTurnEndForResult(message, observedAt, leftToStop)
-    )
+    const end = commandResult?.end ?? claudeTurnEndForResult(message, observedAt, leftToStop)
+    // A reply still streaming when its turn ended is complete only if the turn succeeded.
+    streamedText.finish(end.outcome === 'success' ? { completedAt: observedAt } : {})
+    context.settle(message, end)
     streamedBlocks.clear()
     streamedText.settle()
   }

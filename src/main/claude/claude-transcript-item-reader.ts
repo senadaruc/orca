@@ -105,5 +105,14 @@ export function claudeRestoredItemBody(
   if (body.kind === 'message' && body.role === 'reasoning' && existing.kind === 'message') {
     return { ...existing, ...body }
   }
+  // A reply's end the host saw live outranks the transcript's replayed clock.
+  if (
+    body.kind === 'message' &&
+    body.role === 'assistant' &&
+    existing.kind === 'message' &&
+    existing.completedAt !== undefined
+  ) {
+    return { ...body, completedAt: existing.completedAt }
+  }
   return body
 }

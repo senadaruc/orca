@@ -35,9 +35,9 @@ import { readCodexDispatchEcho } from '../turns/codex-structured-dispatch-echo'
 import { codexCompletedItem, interruptedCodexItemBody } from '../items/codex-unfinished-item-body'
 import {
   endedJournalReasoning,
-  withJournalReasoningLifecycle,
   type JournalReasoningLifecycle
 } from '../../../native-chat/agent-session-journal/item-lifecycle/journal-reasoning-row'
+import { withJournalMessageLifecycle } from '../../../native-chat/agent-session-journal/item-lifecycle/journal-reply-completion'
 import type { CodexRowAttribution } from '../background-work/codex-subagent-linkage'
 import { codexFileChangeApprovalDetail } from '../prompts/codex-file-change-approval-detail'
 
@@ -124,7 +124,9 @@ export class CodexJournalItems {
         active,
         this.streams
       ),
-      lifecycle
+      lifecycle,
+      // Codex completes an agent message once its text is final; history saw no live end.
+      source === 'live' && event.method === 'item/completed' ? receivedAt : undefined
     )
     const command = readCodexJournalString(item, 'command')
     if (command) {
@@ -305,7 +307,10 @@ export class CodexJournalItems {
 
 function withItemLifecycle(
   item: ReturnType<typeof codexJournalItem>,
-  state: JournalReasoningLifecycle
+  state: JournalReasoningLifecycle,
+  replyCompletedAt?: number
 ): ReturnType<typeof codexJournalItem> {
-  return item.body ? { ...item, body: withJournalReasoningLifecycle(item.body, state) } : item
+  return item.body
+    ? { ...item, body: withJournalMessageLifecycle(item.body, state, replyCompletedAt) }
+    : item
 }

@@ -39,6 +39,7 @@ import type { ClaudeOpenTurn } from './claude-open-turn'
 import type { ClaudeAssistantFailures } from './claude-assistant-failures'
 import type { ClaudeUsageLimits } from './claude-usage-limits'
 import type { ClaudeThreadGoal } from './claude-thread-goal'
+import { withJournalReplyCompletion } from '../native-chat/agent-session-journal/item-lifecycle/journal-reply-completion'
 
 export type ClaudeMessageJournalContext = {
   sink: StructuredAgentSessionEventSink
@@ -148,7 +149,9 @@ export function journalClaudeMessage(
     if (terminalIdentity) {
       writeClaudeTerminalFailure(ctx.sink, terminalIdentity, body)
     } else {
-      ctx.sink.appendItem(identity, body, { ...stamp(identity, body), lifecycle: true })
+      // The provider's whole message: the reply ends complete here.
+      const written = body === messageBody ? withJournalReplyCompletion(body, observedAt) : body
+      ctx.sink.appendItem(identity, written, { ...stamp(identity, written), lifecycle: true })
     }
     changed = true
   }

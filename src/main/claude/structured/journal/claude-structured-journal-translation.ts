@@ -20,6 +20,7 @@ import { ClaudeSubagentIdentities } from '../../claude-subagent-identities'
 import { ClaudeJournaledSubagents } from '../../claude-subagent-journaled-identities'
 import { createClaudeStreamedBlockRegistry } from '../../claude-streamed-block-identity'
 import { createClaudeStreamedTextCheckpoints } from '../../claude-streamed-text-checkpoints'
+import { withJournalReplyCompletion } from '../../../native-chat/agent-session-journal/item-lifecycle/journal-reply-completion'
 import {
   claudeFrameParentRef,
   claudeStreamTurnSource,
@@ -107,7 +108,11 @@ export function createClaudeJournalTranslator(
     ...(deps.schedule ? { schedule: deps.schedule } : {}),
     producer: subagents.linkage,
     persist: (identity, text, options, ended) => {
-      const body = claudeStreamingMessageBody(text)
+      const streamed = claudeStreamingMessageBody(text)
+      const body =
+        ended?.completedAt === undefined
+          ? streamed
+          : withJournalReplyCompletion(streamed, ended.completedAt)
       deps.sink.appendItem(identity, body, {
         ...options,
         turnScope: turnScope(),

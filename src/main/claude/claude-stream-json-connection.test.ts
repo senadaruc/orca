@@ -288,7 +288,8 @@ describe('Claude stream-json connection', () => {
       {
         kind: 'message',
         role: 'assistant',
-        blocks: [{ type: 'text', text: 'STREAMOK_ELEC_64E632' }]
+        blocks: [{ type: 'text', text: 'STREAMOK_ELEC_64E632' }],
+        completedAt: expect.any(Number)
       }
     ])
     expect(assistant.map((item) => item.itemId)).toEqual([
