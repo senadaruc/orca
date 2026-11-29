@@ -57,7 +57,8 @@ const sessionsListResult = z.object({
          *  `sessionId` and `workspaceId` then carry the server too. */
         executionHostId: z.string().max(ID_MAX),
         wslDistro: z.string().max(TEXT_MAX).nullable(),
-        /** The workspace the chat belongs to, as Orca records it. */
+        /** The workspace the chat belongs to, as `workspace.list` names it (`identity:...` for a
+         *  worktree it lists); Orca's own record id when it lists none. */
         workspaceId: z.string().max(ID_MAX * 4),
         workspaceKind: z.enum(['worktree', 'folder']),
         /** The folder the chat was started in, in the host's path syntax. */

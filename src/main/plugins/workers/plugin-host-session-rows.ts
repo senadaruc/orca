@@ -19,7 +19,12 @@ const SERVER_LIST_TIMEOUT_MS = 5000
 
 const worktreeListAnswer = z.object({
   worktrees: z.array(
-    z.object({ id: z.string(), branch: z.string().optional(), hostId: z.string().optional() })
+    z.object({
+      id: z.string(),
+      branch: z.string().optional(),
+      hostId: z.string().optional(),
+      identity: z.object({ key: z.string() }).optional()
+    })
   )
 })
 const repoListAnswer = z.object({
@@ -60,6 +65,8 @@ function hostOf(hostId: string | null | undefined): string {
 export async function workspaceFacts(call: PluginRuntimeRpc): Promise<{
   branch: (row: PluginAgentSessionRecordRow) => string | undefined
   remoteUrl: (row: PluginAgentSessionRecordRow) => string | undefined
+  /** The id `workspace.list` gives the chat's worktree on this host; the record's own id else. */
+  workspaceId: (row: PluginAgentSessionRecordRow) => string
 }> {
   const [worktrees, repos] = await Promise.allSettled([
     call('worktree.list', { limit: PLUGIN_SESSION_LIST_LIMIT }),
@@ -73,6 +80,13 @@ export async function workspaceFacts(call: PluginRuntimeRpc): Promise<{
     repos.status === 'fulfilled' ? (repoListAnswer.safeParse(repos.value).data?.repos ?? []) : []
   const branches = new Map(
     worktreeRows.map((row) => [`${hostOf(row.hostId)}\0${worktreeIdentityKey(row.id)}`, row.branch])
+  )
+  const identities = new Map(
+    worktreeRows.flatMap((row) =>
+      row.identity
+        ? [[`${hostOf(row.hostId)}\0${worktreeIdentityKey(row.id)}`, row.identity.key] as const]
+        : []
+    )
   )
   const remotes = new Map<string, string>()
   for (const repo of repoRows) {
@@ -92,7 +106,14 @@ export async function workspaceFacts(call: PluginRuntimeRpc): Promise<{
     remoteUrl: (row) =>
       row.workspaceKind === 'git-worktree'
         ? remotes.get(`${row.executionHostId}\0${getRepoIdFromWorktreeId(row.workspaceId)}`)
-        : undefined
+        : undefined,
+    workspaceId: (row) => {
+      const key =
+        row.workspaceKind === 'git-worktree'
+          ? identities.get(`${row.executionHostId}\0${worktreeIdentityKey(row.workspaceId)}`)
+          : undefined
+      return key ? `identity:${key}` : row.workspaceId
+    }
   }
 }
 

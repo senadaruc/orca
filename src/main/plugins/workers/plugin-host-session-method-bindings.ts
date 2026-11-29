@@ -188,7 +188,14 @@ export const PLUGIN_SESSION_METHOD_HANDLERS = {
       workspaceFacts(sessionRpc(services)),
       listServerSessions(services)
     ])
-    const rows = [...records.map((record) => listRow(record, facts)), ...servers.rows]
+    const rows = [
+      // The same id `workspace.list` gives the worktree, so a plugin can match the two.
+      ...records.map((record) => ({
+        ...listRow(record, facts),
+        workspaceId: facts.workspaceId(record)
+      })),
+      ...servers.rows
+    ]
     const newestFirst = rows.sort((a, b) => b.updatedAt - a.updatedAt)
     const sessions: ReturnType<typeof listRow>[] = []
     let bytes = ENVELOPE_BYTES
