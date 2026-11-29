@@ -22,15 +22,35 @@ function labelToTitle({ label, ...entry }: Record<string, unknown>): unknown[] {
   return [label === undefined ? entry : { ...entry, title: label }]
 }
 
+/** A list with each grant once: an alias (`events:subscribe`) can expand to one also listed. */
+function withoutRepeats(list: unknown): unknown {
+  if (!Array.isArray(list)) {
+    return list
+  }
+  const seen = new Set<string>()
+  return list.filter((entry) => {
+    const key = isRecord(entry)
+      ? JSON.stringify(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
+      : JSON.stringify(entry)
+    if (seen.has(key)) {
+      return false
+    }
+    seen.add(key)
+    return true
+  })
+}
+
 /** Rewrites names format 1 used into today's, so v1 manifests keep loading; v2 must use the new names. */
 export function upgradePluginManifestV1Names(raw: unknown): unknown {
   if (!isRecord(raw) || raw.manifestVersion !== 1) {
     return raw
   }
-  const capabilities = mapRecords(raw.capabilities, (capability) => {
-    const kinds = PLUGIN_V1_CAPABILITY_ALIASES.get(String(capability.kind))
-    return kinds ? kinds.map((kind) => ({ ...capability, kind })) : [capability]
-  })
+  const capabilities = withoutRepeats(
+    mapRecords(raw.capabilities, (capability) => {
+      const kinds = PLUGIN_V1_CAPABILITY_ALIASES.get(String(capability.kind))
+      return kinds ? kinds.map((kind) => ({ ...capability, kind })) : [capability]
+    })
+  )
   if (!isRecord(raw.contributes)) {
     return { ...raw, capabilities }
   }

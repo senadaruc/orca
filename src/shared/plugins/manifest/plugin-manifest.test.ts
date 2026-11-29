@@ -61,6 +61,17 @@ describe('pluginManifestSchema boundaries', () => {
     })
   })
 
+  it('lists a grant once when a format 1 alias expands to one also listed', () => {
+    const result = parsePluginManifest(
+      manifest({ capabilities: [{ kind: 'events:subscribe' }, { kind: 'workspace:read' }] })
+    )
+
+    expect(result.ok && result.manifest.capabilities).toEqual([
+      { kind: 'workspace:read' },
+      { kind: 'agent:read' }
+    ])
+  })
+
   it('refuses format 1 names in format 2', () => {
     const result = parsePluginManifest({
       ...manifest({ capabilities: [{ kind: 'storage' }] }),
