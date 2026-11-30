@@ -29,12 +29,12 @@ export function grazrMenuHostFor(
   return host
 }
 
-// Why: an active or blocked account cannot be switched to, and an unenrolled name has nothing to switch to.
+// Why: an active, blocked or disabled account cannot be switched to, and an unenrolled name has nothing to switch to.
 const NOT_SWITCHABLE: readonly GrazrRowStatus[] = ['active', 'blocked', 'not-enrolled']
 
 export function grazrSwitchTargets(report: GrazrStatusReport, now: Date): GrazrSwitchTarget[] {
   return buildGrazrRotationView(report, 'session', now)
-    .rows.filter((row) => !NOT_SWITCHABLE.includes(row.status))
+    .rows.filter((row) => !NOT_SWITCHABLE.includes(row.status) && !row.disabled)
     .map((row) => ({ name: row.name, isNext: row.isNext }))
 }
 

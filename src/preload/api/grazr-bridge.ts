@@ -21,6 +21,8 @@ export const grazrApi = {
     ipcRenderer.invoke('grazr:setEnabled', { host, enabled }),
   setAccounts: (host: GrazrHostRef, names: readonly string[]) =>
     ipcRenderer.invoke('grazr:setAccounts', { host, names: [...names] }),
+  removeAccount: (host: GrazrHostRef, name: string) =>
+    ipcRenderer.invoke('grazr:removeAccount', { host, name }),
   install: (host: GrazrHostRef, force: boolean) =>
     ipcRenderer.invoke('grazr:install', { host, force }),
   uninstall: (host: GrazrHostRef) => ipcRenderer.invoke('grazr:uninstall', { host }),

@@ -12,6 +12,7 @@ export type GrazrVerb =
   | 'swap'
   | 'refresh'
   | 'set'
+  | 'remove'
   | 'install'
   | 'uninstall'
   | 'notices-drain'

@@ -287,7 +287,19 @@
       "switchAccount": "Switch",
       "useFableReset": "Fable reset…",
       "signInOrganization": "Sign in another organization…",
-      "windowLeft": "{{percent}}% left"
+      "windowLeft": "{{percent}}% left",
+      "disabledAccount": "Disabled",
+      "enableAccount": "Enable",
+      "disableAccount": "Disable",
+      "deleteAccount": "Delete…",
+      "deleteAccountTitle": "Delete {{account}}?",
+      "deleteAccountDescription": "Grazr deletes its saved login, pin token and pins for this account on {{host}} and takes it out of the rotation. Claude's own login is not changed. This can't be undone: to use the account again, sign in with Add Account…",
+      "deleteAccountConfirm": "Delete",
+      "disabledStaysActive": "{{account}} stays active until the next swap",
+      "refusal": {
+        "active": "Switch to another account to delete this one.",
+        "lastInRotation": "The only account in the rotation. Enable another one first."
+      }
     },
     "main": {
       "deployedHost": "Deployed the engine to the host.",
@@ -320,7 +332,8 @@
       "poolAddInvalid": "The new organization has a value the engine does not take.",
       "apiModeEngineTooOld": "The engine on {{host}} has no API mode yet. Update it first.",
       "noApiModeReply": "The engine printed no API mode reply.",
-      "apiModeInvalid": "The API mode change has a value the engine does not take."
+      "apiModeInvalid": "The API mode change has a value the engine does not take.",
+      "removeEngineTooOld": "This host's grazr engine cannot delete accounts. Update the engine, then try again."
     },
     "menu": {
       "accounts": "Accounts…",
@@ -356,7 +369,8 @@
       "paused": "Sync paused: {{a}} and {{b}} keep undoing each other. Check that their thresholds match.",
       "refused": "{{who}}: {{words}}",
       "willMove": "{{who}} will move to {{account}} and take {{from}}'s order",
-      "willTakeOrder": "{{who}} will take {{from}}'s order"
+      "willTakeOrder": "{{who}} will take {{from}}'s order",
+      "disabled": "{{who}}: {{account}} is disabled, still on {{active}}"
     },
     "web": {
       "desktopOnly": "Grazr runs in the desktop app on the computer that owns the host.",

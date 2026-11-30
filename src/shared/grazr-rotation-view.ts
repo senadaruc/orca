@@ -4,6 +4,7 @@ import {
   type GrazrStatusAccount,
   type GrazrStatusReport
 } from './grazr-status-report'
+import { isGrazrAccountDisabled } from './grazr-rotation-membership'
 import {
   formatReset,
   isLive,
@@ -75,6 +76,8 @@ export type GrazrRotationRow = {
   unusedReset: boolean | null
   isActive: boolean
   isNext: boolean
+  // Enrolled but left out of ACCOUNTS: never rotated to.
+  disabled: boolean
 }
 export type GrazrRingSegment = {
   index: number
@@ -166,7 +169,7 @@ export function nextAccount(report: GrazrStatusReport, now: Date): GrazrStatusAc
     if (isMissing(candidate) || candidate.id === active.id) {
       continue
     }
-    if (report.order.length > 0 && !report.order.includes(candidate.name)) {
+    if (isGrazrAccountDisabled(report, candidate.name)) {
       continue
     }
     if (eligible(candidate, report.settings, now)) {
@@ -300,7 +303,8 @@ export function buildGrazrRotationView(
       blocked: record ? blockedReason(record) : null,
       unusedReset: record?.unused_reset?.holds ?? null,
       isActive: state.status === 'active',
-      isNext: state.status === 'next'
+      isNext: state.status === 'next',
+      disabled: record !== null && isGrazrAccountDisabled(report, record.name)
     })
     // A blocked account cannot be rotated to, so its rings show nothing whatever its snapshot says.
     const readable = record !== null && state.status !== 'blocked'

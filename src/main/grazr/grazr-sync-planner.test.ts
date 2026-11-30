@@ -182,6 +182,35 @@ describe('GrazrSyncPlanner', () => {
     expect(again).toEqual([push(A, { to: 'i' })])
   })
 
+  it('an account a device disabled stays out of its order and is not switched to there', () => {
+    const planner = new GrazrSyncPlanner()
+    const pushes = planner.observe(
+      [
+        member('a', A, { order: gi, active: 'g', changedAt: 1000 }),
+        member('b', B, { order: ['gmail', 'work', 'icloud'], active: 'w', changedAt: 2000 }),
+        member('c', C, { order: giw, active: 'g', changedAt: 500 })
+      ],
+      0
+    )
+    expect(pushes).toEqual([
+      push(A, { problem: { kind: 'disabled', accountId: 'w' } }),
+      push(C, { order: ['gmail', 'work', 'icloud'], to: 'w' })
+    ])
+  })
+
+  it('the source on an account it disabled is not followed onto it', () => {
+    const planner = new GrazrSyncPlanner()
+    const pushes = planner.observe(
+      [
+        member('a', A, { order: gi, active: 'w', changedAt: 2000 }),
+        member('b', B, { order: giw, active: 'g', changedAt: 1000 })
+      ],
+      0
+    )
+    expect(planner.target?.source).toBe(A)
+    expect(pushes).toEqual([])
+  })
+
   it('extra accounts on one device do not differ', () => {
     const planner = new GrazrSyncPlanner()
     const a = member('a', A, { order: giw, active: 'g', changedAt: 1000 })

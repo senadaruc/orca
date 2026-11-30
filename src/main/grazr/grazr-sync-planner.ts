@@ -1,3 +1,4 @@
+import { grazrDisabledAccountIds } from '../../shared/grazr-rotation-membership'
 import { shortfallOf } from '../../shared/grazr-rotation-view'
 import type { GrazrStatusAccount, GrazrStatusReport } from '../../shared/grazr-status-report'
 import { sameSyncState, syncStateOf, uniqued, type GrazrSyncState } from './grazr-sync-state'
@@ -20,6 +21,8 @@ export type GrazrSyncTarget = {
 /** Why a device cannot follow the target. */
 export type GrazrSyncProblem =
   | { kind: 'not-enrolled'; accountId: string }
+  // The device left the account out of its rotation.
+  | { kind: 'disabled'; accountId: string }
   | { kind: 'blocked'; accountId: string; reason: string }
   // The device's grazr cannot set ACCOUNTS this way.
   | { kind: 'needs-update' }
@@ -153,9 +156,15 @@ export class GrazrSyncPlanner {
     if (target === null) {
       return []
     }
+    // Why: the source stays on an account it took out of its rotation only until its next swap.
+    const source = devices.find((device) => device.key === target.source)
+    const followActive =
+      target.activeId === null ||
+      source === undefined ||
+      !grazrDisabledAccountIds(source.report).has(target.activeId)
     return devices.flatMap((device, i) => {
       const state = states[i]
-      const push = state === undefined ? null : this.push(device, state, target, now)
+      const push = state === undefined ? null : this.push(device, state, target, followActive, now)
       return push === null ? [] : [push]
     })
   }
@@ -280,12 +289,14 @@ export class GrazrSyncPlanner {
   }
 
   // The target in the device's own terms: its order rewritten in its names, extra accounts last,
-  // and a switch or the reason it cannot. Null for the source, a device already there, or one asked
-  // already that has not changed since.
+  // and a switch or the reason it cannot. An account the device disabled is neither put back in its
+  // order nor switched to. Null for the source, a device already there, or one asked already that
+  // has not changed since.
   private push(
     device: GrazrSyncMember,
     state: GrazrSyncState,
     target: GrazrSyncTarget,
+    followActive: boolean,
     now: number
   ): GrazrSyncPush | null {
     if (device.key === target.source || sameSyncState(state, targetState(target))) {
@@ -293,6 +304,7 @@ export class GrazrSyncPlanner {
     }
     const { report } = device
     const enrolled = new Set(report.accounts.map((a) => a.id))
+    const disabled = grazrDisabledAccountIds(report)
     // Only blocks still in force: one lapsing is a change worth retrying for.
     const blocked = report.accounts
       .filter((a) => blockOf(a) !== null)
@@ -311,7 +323,7 @@ export class GrazrSyncPlanner {
 
     const wanted = new Set(target.orderIds)
     const order = uniqued([
-      ...target.orderIds.filter((id) => enrolled.has(id)),
+      ...target.orderIds.filter((id) => enrolled.has(id) && !disabled.has(id)),
       ...state.orderIds.filter((id) => !wanted.has(id))
     ])
     const sameOrder =
@@ -322,12 +334,14 @@ export class GrazrSyncPlanner {
 
     let switchTo: string | null = null
     let problem: GrazrSyncProblem | null = null
-    const account = target.activeId
+    const account = followActive ? target.activeId : null
     if (account !== null && account !== state.activeId) {
       const record = report.accounts.find((a) => a.id === account)
       const block = record ? blockOf(record) : null
       if (!enrolled.has(account)) {
         problem = { kind: 'not-enrolled', accountId: account }
+      } else if (disabled.has(account)) {
+        problem = { kind: 'disabled', accountId: account }
       } else if (block !== null) {
         problem = { kind: 'blocked', accountId: account, reason: block }
       } else {

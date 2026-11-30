@@ -36,6 +36,7 @@ export function createGrazrApi(): PreloadApi['grazr'] {
     swap: rejectDesktopOnly,
     setEnabled: rejectDesktopOnly,
     setAccounts: rejectDesktopOnly,
+    removeAccount: rejectDesktopOnly,
     install: rejectDesktopOnly,
     uninstall: rejectDesktopOnly,
     deploy: rejectDesktopOnly,

@@ -121,6 +121,16 @@ const parsed = parseGrazrStatusReport(
         parked: true,
         first_reading_due: true,
         snapshot: null
+      },
+      // Left out of the order: disabled.
+      {
+        id: 'a7',
+        name: 'spare@example.com',
+        email: 'spare@example.com',
+        plan: { type: 'claude_pro', tier: null, seat_tier: null },
+        updated: NOW_S - 1800,
+        parked: true,
+        snapshot: week(70, '2026-12-02T09:00:00Z')
       }
     ]
   })
@@ -233,7 +243,13 @@ function poolOf(apiMode: GrazrApiMode): GrazrPoolView {
   }
 }
 
-const accountActions = { onSwap: noop, onLogin: noop, onUseReset: noop }
+const accountActions = {
+  onSwap: noop,
+  onLogin: noop,
+  onUseReset: noop,
+  onSetDisabled: noop,
+  onDelete: noop
+}
 const creditActions = {
   onAddOrganization: noop,
   onInstallCli: noop,
@@ -319,6 +335,7 @@ function frame({
 const TEAM = 'senad@imperum.example'
 const FIRST_TWO = ['senad@example.com', 'senad.home@example.com']
 const REST = ['senad@cloud.example', 'lab@example.com', 'old@example.com']
+const SPARE = 'spare@example.com'
 
 export const ringActiveAndNext = defineFixture({
   width: 672,
@@ -345,6 +362,28 @@ export const narrowNoWorkspace = defineFixture({
 export const parkedResetMenu = defineFixture({
   width: 672,
   render: () => frame({ signIns: [TEAM] }),
+  interact: (root) => {
+    root
+      .querySelector<HTMLButtonElement>('button[aria-label="Account actions"]')
+      ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  }
+})
+export const disabledAccount = defineFixture({
+  width: 672,
+  render: () => frame({ signIns: [FIRST_TWO[0], SPARE] })
+})
+export const disabledAccountMenu = defineFixture({
+  width: 672,
+  render: () => frame({ signIns: [SPARE] }),
+  interact: (root) => {
+    root
+      .querySelector<HTMLButtonElement>('button[aria-label="Account actions"]')
+      ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  }
+})
+export const activeAccountMenu = defineFixture({
+  width: 672,
+  render: () => frame({ signIns: [FIRST_TWO[0]] }),
   interact: (root) => {
     root
       .querySelector<HTMLButtonElement>('button[aria-label="Account actions"]')

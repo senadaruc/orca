@@ -47,6 +47,8 @@ export type GrazrApi = {
   setEnabled(host: GrazrHostRef, enabled: boolean): Promise<GrazrActionResult>
   /** Writes the host's ACCOUNTS order, in that host's own account names. */
   setAccounts(host: GrazrHostRef, names: readonly string[]): Promise<GrazrActionResult>
+  /** Unenrols an account on that host: grazr's saved login, token, pins and place in ACCOUNTS. */
+  removeAccount(host: GrazrHostRef, name: string): Promise<GrazrActionResult>
   install(host: GrazrHostRef, force: boolean): Promise<GrazrActionResult>
   uninstall(host: GrazrHostRef): Promise<GrazrActionResult>
   deploy(host: GrazrHostRef): Promise<GrazrActionResult>

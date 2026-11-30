@@ -31,6 +31,7 @@ import { openGrazrEnrolTerminal } from './grazr-enrol-terminal'
 import type { GrazrLimitResetKind } from './grazr-limit-reset-command'
 import { openGrazrLimitResetTerminal } from './grazr-limit-reset-terminal'
 import { GrazrOutcomeBody } from './GrazrOutcomeBody'
+import { useGrazrAccountMembership } from './use-grazr-account-membership'
 import { useGrazrHostStatus } from './use-grazr-host-status'
 
 type Target = { host: GrazrHostRef; label: string; worktreeId: string | null }
@@ -118,6 +119,13 @@ function GrazrAccountsBody({
   const chip = outcome ? grazrHostChip(outcome) : null
   const terminalAvailable = worktreeId !== null
   const engineOutdated = status?.engineOutdated === true
+  const membership = useGrazrAccountMembership({
+    host,
+    hostLabel: label || status?.label || '',
+    report,
+    busy,
+    run
+  })
   // Why: outside the ok state a refresh only re-reads the status; the engine refresh verb would read every account.
   function refreshAccounts(): void {
     if (report) {
@@ -292,7 +300,9 @@ function GrazrAccountsBody({
               accountActions={{
                 onSwap: (name) => void run(() => window.api.grazr.swap(host, name)),
                 onLogin: () => void startLogin(),
-                onUseReset: (kind, swapTo) => void openResetTerminal(kind, swapTo)
+                onUseReset: (kind, swapTo) => void openResetTerminal(kind, swapTo),
+                onSetDisabled: membership.onSetDisabled,
+                onDelete: membership.onDelete
               }}
               onRotatingChange={(checked) =>
                 void run(() => window.api.grazr.setEnabled(host, checked))
@@ -309,6 +319,8 @@ function GrazrAccountsBody({
           />
         )}
       </div>
+
+      {membership.dialog}
 
       <DialogFooter className="flex-col items-stretch sm:flex-col sm:justify-start">
         <div className="flex flex-wrap items-center justify-between gap-2">

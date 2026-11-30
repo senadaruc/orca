@@ -434,3 +434,23 @@ describe('createGrazrService setAccounts', () => {
     expect(refused.message).toContain('can be set this way')
   })
 })
+
+describe('createGrazrService removeAccount', () => {
+  it('runs remove with the name and says an engine from before the verb needs updating', async () => {
+    const calls: Call[] = []
+    const grazr = service(scriptedRunner({ stdout: 'Removed spare. Enrol it again' }, calls))
+    expect(await grazr.removeAccount(LOCAL, 'spare')).toEqual({
+      ok: true,
+      message: 'Removed spare. Enrol it again'
+    })
+    expect(calls).toEqual([{ verb: 'remove', args: ['spare'] }])
+
+    const older = service(
+      scriptedRunner({ code: 2, stderr: 'usage: grazr.py statusline|decide|install\n' })
+    )
+    expect(await older.removeAccount(LOCAL, 'spare')).toEqual({
+      ok: false,
+      message: "This host's grazr engine cannot delete accounts. Update the engine, then try again."
+    })
+  })
+})

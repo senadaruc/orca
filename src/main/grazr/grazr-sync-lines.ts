@@ -143,6 +143,17 @@ export function grazrSyncLines(input: {
           account: account(problem.accountId, member.key)
         })
         break
+      case 'disabled':
+        text = translateMain(
+          'grazr.sync.disabled',
+          '{{who}}: {{account}} is disabled, still on {{active}}',
+          {
+            who,
+            account: account(problem.accountId, member.key),
+            active: account(member.report.active?.id ?? null, member.key)
+          }
+        )
+        break
       case 'needs-update':
         text = translateMain(
           'grazr.sync.needsUpdate',

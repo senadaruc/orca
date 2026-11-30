@@ -41,6 +41,7 @@ function fakeApi(): Api {
     enrolCommand: vi.fn(),
     drainNotices: vi.fn(async () => []),
     setAccounts: vi.fn(),
+    removeAccount: vi.fn(),
     syncState: vi.fn(),
     syncSetEnabled: vi.fn(),
     syncApply: vi.fn(),

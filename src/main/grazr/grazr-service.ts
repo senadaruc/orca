@@ -44,6 +44,8 @@ const VERB_TIMEOUT_MS: Record<GrazrVerb, number> = {
   refresh: 10_000,
   swap: 10_000,
   set: 10_000,
+  // Two keychain deletes, each allowed 15 s.
+  remove: 35_000,
   install: 20_000,
   uninstall: 20_000,
   'notices-drain': 10_000,
@@ -54,6 +56,7 @@ const VERB_TIMEOUT_MS: Record<GrazrVerb, number> = {
   'session-cost': 10_000
 }
 const DEPLOY_TIMEOUT_MS = 60_000
+const USAGE_MARKER = 'usage: grazr.py'
 const ENGINE_DIR_SEGMENTS = ['.local', 'share', 'orca-grazr', 'engine']
 
 export type GrazrService = GrazrApi & GrazrPoolEngine
@@ -272,6 +275,19 @@ export function createGrazrService(deps: GrazrServiceDeps): GrazrService {
     swap: (host, name) => action(host, 'swap', name === undefined ? [] : [name]),
     setEnabled: (host, enabled) => action(host, 'set', ['ENABLED', enabled ? '1' : '0']),
     setAccounts: (host, names) => action(host, 'set', ['ACCOUNTS', names.join(' ')]),
+    async removeAccount(host, name) {
+      const result = await action(host, 'remove', [name])
+      // Why: an engine from before the verb answers with its usage line.
+      return !result.ok && result.message.includes(USAGE_MARKER)
+        ? {
+            ok: false,
+            message: translateMain(
+              'grazr.main.removeEngineTooOld',
+              "This host's grazr engine cannot delete accounts. Update the engine, then try again."
+            )
+          }
+        : result
+    },
     install: (host, force) => action(host, 'install', force ? ['--force'] : []),
     uninstall: (host) => action(host, 'uninstall', []),
     deploy: (host) => serial(host, async () => deploy(deps.resolve(host))),

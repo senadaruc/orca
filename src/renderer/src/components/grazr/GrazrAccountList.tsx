@@ -5,13 +5,19 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 import type { GrazrPoolOrganizationView } from '../../../../shared/grazr-pool-view'
-import type { GrazrAccountCard, GrazrAccountGroup } from './grazr-account-groups'
+import type {
+  GrazrAccountCard,
+  GrazrAccountGroup,
+  GrazrAccountRefusal
+} from './grazr-account-groups'
 import type { GrazrLimitResetKind } from './grazr-limit-reset-command'
 import { ACCOUNT_OK_CLASS, accountHueVarClass } from './grazr-ring-colors'
 import { GrazrWindowBars } from './GrazrWindowBars'
@@ -22,6 +28,10 @@ export type GrazrAccountListActions = {
   onLogin: () => void
   // swapTo names a parked account to swap to first; null means the active account.
   onUseReset: (kind: GrazrLimitResetKind, swapTo: string | null) => void
+  /** Takes an account out of the rotation, keeping its login, or puts it back. */
+  onSetDisabled: (name: string, disabled: boolean) => void
+  /** Asks to confirm deleting an account. */
+  onDelete: (name: string) => void
 }
 
 // Why: the tint and border mix the card's hue over the muted surface, as the plugin's cards do.
@@ -77,6 +87,9 @@ function CardBadges({ card }: { card: GrazrAccountCard }): React.JSX.Element {
       {card.isNext && (
         <Badge variant="outline">{translate('grazr.dialog.nextAccount', 'Next')}</Badge>
       )}
+      {card.disabled && (
+        <Badge variant="secondary">{translate('grazr.dialog.disabledAccount', 'Disabled')}</Badge>
+      )}
       {card.blocked !== null && (
         <Badge variant="destructive">
           {translate('grazr.dialog.blockedReason', 'Blocked: {{reason}}', {
@@ -94,25 +107,38 @@ function CardBadges({ card }: { card: GrazrAccountCard }): React.JSX.Element {
   )
 }
 
+function refusalText(refusal: GrazrAccountRefusal): string {
+  return refusal === 'active'
+    ? translate('grazr.dialog.refusal.active', 'Switch to another account to delete this one.')
+    : translate(
+        'grazr.dialog.refusal.lastInRotation',
+        'The only account in the rotation. Enable another one first.'
+      )
+}
+
 function CardMenu({
   card,
   canSwap,
   disabled,
   terminalAvailable,
-  onUseReset
+  actions
 }: {
   card: GrazrAccountCard
   canSwap: boolean
   disabled: boolean
   terminalAvailable: boolean
-  onUseReset: GrazrAccountListActions['onUseReset']
+  actions: GrazrAccountListActions
 }): React.JSX.Element | null {
-  // Why: Claude Code uses a reset for the login it runs on, so a parked account's reset swaps to it first.
-  const resetFor = card.isActive ? null : canSwap ? card.name : undefined
-  if (card.unusedReset !== true || resetFor === undefined) {
+  if (card.missing) {
     return null
   }
-  const itemDisabled = disabled || !terminalAvailable
+  // Why: Claude Code uses a reset for the login it runs on, so a parked account's reset swaps to it first.
+  const resetFor =
+    card.unusedReset !== true ? undefined : card.isActive ? null : canSwap ? card.name : undefined
+  const resetDisabled = disabled || !terminalAvailable
+  const refusals = [...new Set([card.disableRefusal, card.deleteRefusal])].filter(
+    (refusal): refusal is GrazrAccountRefusal => refusal !== null
+  )
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -125,24 +151,58 @@ function CardMenu({
           <MoreHorizontal aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {resetFor === null ? (
-          <DropdownMenuItem disabled={itemDisabled} onSelect={() => onUseReset('full', null)}>
+      <DropdownMenuContent align="end" className="max-w-64">
+        {resetFor === null && (
+          <DropdownMenuItem
+            disabled={resetDisabled}
+            onSelect={() => actions.onUseReset('full', null)}
+          >
             {translate('grazr.dialog.useFullReset', 'Use full reset…')}
           </DropdownMenuItem>
-        ) : (
+        )}
+        {typeof resetFor === 'string' && (
           <>
             <DropdownMenuItem
-              disabled={itemDisabled}
-              onSelect={() => onUseReset('fable', resetFor)}
+              disabled={resetDisabled}
+              onSelect={() => actions.onUseReset('fable', resetFor)}
             >
               {translate('grazr.dialog.swapUseModelReset', 'Switch and use Fable reset…')}
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={itemDisabled} onSelect={() => onUseReset('full', resetFor)}>
+            <DropdownMenuItem
+              disabled={resetDisabled}
+              onSelect={() => actions.onUseReset('full', resetFor)}
+            >
               {translate('grazr.dialog.swapUseFullReset', 'Switch and use full reset…')}
             </DropdownMenuItem>
           </>
         )}
+        {resetFor !== undefined && <DropdownMenuSeparator />}
+        {card.disabled ? (
+          <DropdownMenuItem
+            disabled={disabled}
+            onSelect={() => actions.onSetDisabled(card.name, false)}
+          >
+            {translate('grazr.dialog.enableAccount', 'Enable')}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem
+            disabled={disabled || card.disableRefusal !== null}
+            onSelect={() => actions.onSetDisabled(card.name, true)}
+          >
+            {translate('grazr.dialog.disableAccount', 'Disable')}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          disabled={disabled || card.deleteRefusal !== null}
+          onSelect={() => actions.onDelete(card.name)}
+        >
+          {translate('grazr.dialog.deleteAccount', 'Delete…')}
+        </DropdownMenuItem>
+        {refusals.map((refusal) => (
+          <DropdownMenuLabel key={refusal}>{refusalText(refusal)}</DropdownMenuLabel>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -159,8 +219,9 @@ function AccountCard({
   terminalAvailable: boolean
   actions: GrazrAccountListActions
 }): React.JSX.Element {
-  const canSwap = card.parked && !card.isActive && card.blocked === null
-  const hued = !card.missing
+  const canSwap = card.parked && !card.isActive && card.blocked === null && !card.disabled
+  // Why: a disabled account loses its hue and its figures dim, so it reads as out of the rotation.
+  const hued = !card.missing && !card.disabled
   return (
     <article
       className={cn(
@@ -173,7 +234,8 @@ function AccountCard({
         <span
           className={cn(
             'min-w-0 text-sm font-semibold [overflow-wrap:anywhere]',
-            card.isActive && ACCOUNT_OK_CLASS
+            card.isActive && ACCOUNT_OK_CLASS,
+            card.disabled && 'text-muted-foreground'
           )}
           title={card.title === card.name ? undefined : card.name}
         >
@@ -214,11 +276,15 @@ function AccountCard({
             canSwap={canSwap}
             disabled={disabled}
             terminalAvailable={terminalAvailable}
-            onUseReset={actions.onUseReset}
+            actions={actions}
           />
         </div>
       </div>
-      {card.windows.length > 0 && <GrazrWindowBars windows={card.windows} />}
+      {card.windows.length > 0 && (
+        <div className={cn(card.disabled && 'opacity-50')}>
+          <GrazrWindowBars windows={card.windows} />
+        </div>
+      )}
       {card.readingFrom && (
         <p className="text-xs text-muted-foreground">
           {translate('grazr.dialog.readingFrom', 'Reading from {{when}}', {

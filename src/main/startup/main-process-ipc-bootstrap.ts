@@ -18,10 +18,10 @@ import {
   createAppGrazrPool,
   createAppGrazrService,
   createAppGrazrSync,
-  registerGrazrHandlers,
   registerGrazrPoolHandlers,
   registerGrazrSyncHandlers
 } from '../ipc/grazr'
+import { registerGrazrHandlers } from '../ipc/grazr-host-handlers'
 
 export function registerMainProcessIpcHandlers(): void {
   // Why: grazr channels are global, so they register once at startup rather than per window.
