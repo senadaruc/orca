@@ -95,6 +95,22 @@ def unpin(state_dir, pane_id, now):
         return True
 
 
+def unpin_account(state_dir, account_id, now):
+    """Unpin every pane pinned to `account_id`, each as `unpin` does. Returns
+    the panes."""
+    with _locked(state_dir):
+        pins = load(state_dir)
+        panes = sorted(pane for pane, entry in pins.items() if entry.get("account") == account_id)
+        for pane in panes:
+            if pins[pane].get("running"):
+                pins[pane] = dict(pins[pane], account=None, at=now.timestamp())
+            else:
+                del pins[pane]
+        if panes:
+            _save(state_dir, pins)
+        return panes
+
+
 def started(state_dir, pane_id, account_id):
     """The shim started Claude in `pane_id` on `account_id`, or on the shared
     login when None. An unpinned pane's leftover entry goes."""

@@ -60,6 +60,12 @@ class FileStore:
         os.makedirs(self.parked_dir, mode=0o700, exist_ok=True)
         self._write(self._parked_path(account_id), blob)
 
+    def discard_parked(self, account_id):
+        try:
+            os.unlink(self._parked_path(account_id))
+        except FileNotFoundError:
+            pass
+
     def read_isolated(self, config_dir):
         return self._read(self._isolated_path(config_dir))
 
@@ -205,6 +211,9 @@ class KeychainStore:
 
     def write_parked(self, account_id, blob):
         self._install(self._parked_service(account_id), blob)
+
+    def discard_parked(self, account_id):
+        self._delete(self._parked_service(account_id), "saved login")
 
     def read_isolated(self, config_dir):
         return self._read(service_name(config_dir))

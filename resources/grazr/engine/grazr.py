@@ -46,7 +46,7 @@ Config = namedtuple(
 Runtime = namedtuple("Runtime", "paths store state_dir config")
 
 # Reported by `status --json`.
-VERSION = "0.4.7+fork.26"
+VERSION = "0.4.7+fork.27"
 
 DEFAULT_CONFIG = """\
 # Rotate when a limit group has less than this percent left.
@@ -1692,6 +1692,7 @@ def _dispatch(argv):
         ("unpin", 3): lambda: unpin(pane_id=argv[2]),
         ("token", 3): lambda: token(target=argv[2]),
         ("token-forget", 3): lambda: token_forget(target=argv[2]),
+        ("remove", 3): lambda: remove_account(target=argv[2]),
         ("set", 4): lambda: set_setting(argv[2], argv[3]),
     }
     if (command, len(argv)) in with_arguments:
@@ -1721,7 +1722,8 @@ def _dispatch(argv):
             or (command == "status" and len(argv) > 2)):
         print("usage: grazr.py %s" % "|".join(
             list(entry_points) + ["install --force", "pin PANE ACCOUNT", "unpin PANE", "token ACCOUNT",
-                                  "token-forget ACCOUNT", "set ACCOUNTS|PINNED_ROTATION|ENABLED VALUE",
+                                  "token-forget ACCOUNT", "remove ACCOUNT",
+                                  "set ACCOUNTS|PINNED_ROTATION|ENABLED VALUE",
                                   "enrol --from DIR|--stdin --name NAME [--expect-email EMAIL] "
                                   "[--expect-organization UUID] [--json]",
                                   "login-export --from DIR", "login-discard --from DIR", "org ...",
@@ -4064,6 +4066,51 @@ def token_forget(runtime=None, target=None):
     store.discard_token(account.id)
     pins.forget_token(state_dir, account.id)
     print("Forgot %s's token. Its pinned agents fall back to the shared account at their next start" % account.name)
+    return 0
+
+
+def remove_account(runtime=None, target=None):
+    """Unenrol an account: grazr's saved login and pin token for it, its pins,
+    its place in ACCOUNTS, its block, its organization link and its record go.
+    Claude's own login is never touched, so the account Claude is signed in to
+    is refused. The credentials go first, so a store that refuses leaves the
+    account as it was; every step is atomic, and a removal that stopped part
+    way is finished by running it again."""
+    runtime = runtime or _runtime()
+    paths, store, state_dir, _ = runtime
+    now = datetime.now(timezone.utc)
+    with _rotation_lock(state_dir) as acquired:
+        if not acquired:
+            print("grazr: busy rotating already, try again in a moment")
+            return 1
+        account = _account_named(accounts.load(paths, []), target)
+        if account is None:
+            print("grazr: no enrolled account is named %s" % target)
+            return 1
+        if account.id == claude.active_account(paths):
+            print("grazr: %s is the account Claude is signed in to. Switch to another account first" % account.name)
+            return 1
+        order = load_config(_config_path()).accounts
+        rest = [name for name in order if name != account.name]
+        if order and not rest:
+            # An empty ACCOUNTS means every account, so the rest would join the rotation.
+            print("grazr: %s is the only account in ACCOUNTS. Add another to ACCOUNTS first" % account.name)
+            return 1
+        store.discard_parked(account.id)
+        store.discard_token(account.id)
+        pins.forget_token(state_dir, account.id)
+        pins.unpin_account(state_dir, account.id, now)
+        if rest != order:
+            _write_setting(_config_path(), "ACCOUNTS", '"%s"' % " ".join(rest))
+        _unblock(state_dir, account.id, now)
+        if orgs.linked_to(orgs.load(state_dir), account.id) is not None:
+            with orgs.changing(state_dir, now) as data:
+                orgs.linked_to(data, account.id)["account_id"] = None
+        try:
+            os.unlink(os.path.join(paths.accounts_dir, account.id + ".json"))
+        except FileNotFoundError:
+            pass
+    print("Removed %s. Enrol it again to bring it back" % account.name)
     return 0
 
 
