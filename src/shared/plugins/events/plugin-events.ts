@@ -10,6 +10,7 @@ import {
 import { pluginSessionCursorSchema } from '../workers/plugin-host-api-session-methods'
 import {
   PLUGIN_SCREEN_SHARE_END_REASONS,
+  PLUGIN_SCREEN_SHARE_ID_MAX_LENGTH,
   PLUGIN_SCREEN_SHARE_TARGETS,
   pluginScreenShareIdSchema
 } from '../workers/plugin-host-api-screen-share-methods'
@@ -99,6 +100,12 @@ export const screenShareEndedPayloadSchema = z.object({
   reason: z.enum(PLUGIN_SCREEN_SHARE_END_REASONS)
 })
 
+/** Answer with `screenShare.provideMedia({ shareId, requestId, media })`; the request is single-use. */
+export const screenShareMediaNeededPayloadSchema = z.object({
+  shareId: pluginScreenShareIdSchema,
+  requestId: z.string().min(1).max(PLUGIN_SCREEN_SHARE_ID_MAX_LENGTH)
+})
+
 export const PLUGIN_EVENT_PAYLOAD_SCHEMAS = {
   'workspace.created': workspaceCreatedPayloadSchema,
   'workspace.removed': workspaceRemovedPayloadSchema,
@@ -107,7 +114,9 @@ export const PLUGIN_EVENT_PAYLOAD_SCHEMAS = {
   'agent.session.changed': agentSessionChangedPayloadSchema,
   'screen.share.state': screenShareStatePayloadSchema,
   'screen.share.ended': screenShareEndedPayloadSchema,
-  'screen.view.ended': screenShareEndedPayloadSchema
+  'screen.view.ended': screenShareEndedPayloadSchema,
+  'screen.share.media_needed': screenShareMediaNeededPayloadSchema,
+  'screen.view.media_needed': screenShareMediaNeededPayloadSchema
 } satisfies Record<PluginEventName, z.ZodType>
 
 /** One line per event for the generated reference and author typings. */
@@ -125,7 +134,11 @@ export const PLUGIN_EVENT_SUMMARIES: Record<PluginEventName, string> = {
   'screen.share.ended':
     "This plugin's share stopped, and why. Only the plugin that started it hears it.",
   'screen.view.ended':
-    "Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it."
+    "Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it.",
+  'screen.share.media_needed':
+    "This plugin's share is ready to publish or its transport is reconnecting: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the share fails. Only that plugin hears it.",
+  'screen.view.media_needed':
+    'The viewer this plugin opened needs its media server: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the viewer fails. Only that plugin hears it.'
 }
 
 export type PluginEventPayload<E extends PluginEventName> = z.infer<

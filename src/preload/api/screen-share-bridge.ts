@@ -3,6 +3,7 @@ import {
   SCREEN_SHARE_CAPTURE_ENDED_CHANNEL,
   SCREEN_SHARE_LOOPBACK_SIGNAL_CHANNEL,
   SCREEN_SHARE_PLUGIN_ENDED_CHANNEL,
+  SCREEN_SHARE_PLUGIN_MEDIA_CHANNEL,
   SCREEN_SHARE_PLUGIN_START_REPLY_CHANNEL,
   SCREEN_SHARE_PLUGIN_START_REQUEST_CHANNEL,
   SCREEN_SHARE_PLUGIN_STATE_CHANNEL,
@@ -27,6 +28,8 @@ export const screenShareApi = {
   onPluginStartRequest: (listener) =>
     subscribe(SCREEN_SHARE_PLUGIN_START_REQUEST_CHANNEL, listener),
   replyPluginStart: (reply) => ipcRenderer.invoke(SCREEN_SHARE_PLUGIN_START_REPLY_CHANNEL, reply),
+  requestPluginMedia: (shareId) =>
+    ipcRenderer.invoke(SCREEN_SHARE_PLUGIN_MEDIA_CHANNEL, { shareId }),
   onPluginStop: (listener) => subscribe(SCREEN_SHARE_PLUGIN_STOP_CHANNEL, listener),
   reportPluginEnded: (ended) => ipcRenderer.invoke(SCREEN_SHARE_PLUGIN_ENDED_CHANNEL, ended),
   reportPluginState: (change) => ipcRenderer.invoke(SCREEN_SHARE_PLUGIN_STATE_CHANNEL, change),

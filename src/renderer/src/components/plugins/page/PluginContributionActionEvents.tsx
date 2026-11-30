@@ -54,6 +54,16 @@ function eventTitle(event: PluginEventName): string {
         'auto.components.settings.PluginContributionActionEvents.screenViewEnded',
         'When the screen share viewer it opened stops'
       )
+    case 'screen.share.media_needed':
+      return translate(
+        'auto.components.settings.PluginContributionActionEvents.screenShareMediaNeeded',
+        'When its screen share needs a media server token'
+      )
+    case 'screen.view.media_needed':
+      return translate(
+        'auto.components.settings.PluginContributionActionEvents.screenViewMediaNeeded',
+        'When the screen share viewer it opened needs a media server token'
+      )
   }
 }
 

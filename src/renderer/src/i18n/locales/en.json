@@ -13959,7 +13959,9 @@
           "agentSessionChanged": "When an agent chat changes",
           "screenShareState": "When its screen share goes live or reconnects",
           "screenShareEnded": "When its screen share stops",
-          "screenViewEnded": "When the screen share viewer it opened stops"
+          "screenViewEnded": "When the screen share viewer it opened stops",
+          "screenShareMediaNeeded": "When its screen share needs a media server token",
+          "screenViewMediaNeeded": "When the screen share viewer it opened needs a media server token"
         },
         "pluginInstallAction": {
           "installed": "{{value0}} installed",

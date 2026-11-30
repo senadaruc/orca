@@ -2,7 +2,9 @@ import { z } from 'zod'
 import { spec, WORKER_ONLY } from './plugin-host-method-spec'
 
 /** First release with `screen:share`, `screen:view`, `screenShare.*` and the screen events. */
-export const PLUGIN_SCREEN_SHARE_SINCE = '1.4.254'
+// Why newer than the sessions API: an Orca that predates `screen:*` must refuse such a plugin by
+// its engines range ("requires Orca …") rather than by its closed capability enum.
+export const PLUGIN_SCREEN_SHARE_SINCE = '1.4.255'
 
 export const PLUGIN_SCREEN_SHARE_ID_MAX_LENGTH = 128
 export const PLUGIN_SCREEN_SHARE_TITLE_MAX_LENGTH = 120
@@ -10,6 +12,10 @@ export const PLUGIN_SCREEN_SHARE_URL_MAX_LENGTH = 2048
 export const PLUGIN_SCREEN_SHARE_TOKEN_MAX_LENGTH = 8192
 /** The media server schemes a transport may be handed; `orca-loopback:` is the dev test transport. */
 export const PLUGIN_SCREEN_SHARE_URL_PROTOCOLS = ['wss:', 'https:', 'orca-loopback:'] as const
+/** Unencrypted schemes, accepted only for a media server on this machine (local development). */
+export const PLUGIN_SCREEN_SHARE_LOOPBACK_URL_PROTOCOLS = ['ws:', 'http:'] as const
+/** How long Orca waits for the owning plugin's `screenShare.provideMedia` answer. */
+export const PLUGIN_SCREEN_SHARE_MEDIA_TIMEOUT_MS = 15_000
 
 export const PLUGIN_SCREEN_SHARE_TARGETS = ['window', 'pane'] as const
 
@@ -55,6 +61,30 @@ export const pluginScreenShareIdSchema = z
 
 const titleSchema = z.string().trim().min(1).max(PLUGIN_SCREEN_SHARE_TITLE_MAX_LENGTH)
 
+// The URL parser normalizes 127.1 and 0x7f.0.0.1 to dotted IPv4 and wraps IPv6 in brackets.
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '[::1]' ||
+    /^127\.(?:\d{1,3})\.(?:\d{1,3})\.(?:\d{1,3})$/.test(hostname)
+  )
+}
+
+export function isAllowedScreenShareMediaUrl(value: string): boolean {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+  const { protocol, hostname } = url
+  return (
+    PLUGIN_SCREEN_SHARE_URL_PROTOCOLS.some((allowed) => allowed === protocol) ||
+    (PLUGIN_SCREEN_SHARE_LOOPBACK_URL_PROTOCOLS.some((allowed) => allowed === protocol) &&
+      isLoopbackHostname(hostname))
+  )
+}
+
 /** Where the media goes; the token stays in memory and reaches only the renderer that connects. */
 const mediaSchema = z.strictObject({
   url: z
@@ -62,18 +92,13 @@ const mediaSchema = z.strictObject({
     .min(1)
     .max(PLUGIN_SCREEN_SHARE_URL_MAX_LENGTH)
     .refine(
-      (value) => {
-        try {
-          const { protocol } = new URL(value)
-          return PLUGIN_SCREEN_SHARE_URL_PROTOCOLS.some((allowed) => allowed === protocol)
-        } catch {
-          return false
-        }
-      },
-      `a ${PLUGIN_SCREEN_SHARE_URL_PROTOCOLS.join(' / ')} URL`
+      isAllowedScreenShareMediaUrl,
+      'a wss: / https: / orca-loopback: URL, or ws: / http: on localhost, 127.0.0.0/8 or ::1'
     ),
   token: z.string().min(1).max(PLUGIN_SCREEN_SHARE_TOKEN_MAX_LENGTH)
 })
+
+const mediaRequestIdSchema = z.string().min(1).max(PLUGIN_SCREEN_SHARE_ID_MAX_LENGTH)
 
 const isSupportedResult = z.object({
   /** This Orca can capture its own window here (the desktop app). */
@@ -86,8 +111,7 @@ const isSupportedResult = z.object({
 const startParams = z.strictObject({
   shareId: pluginScreenShareIdSchema,
   /** Where the share goes, shown in the picker and the sharing pill as the plugin's words. */
-  title: titleSchema,
-  media: mediaSchema
+  title: titleSchema
 })
 const startResult = z.union([
   z.object({ started: z.literal(true), target: z.enum(PLUGIN_SCREEN_SHARE_TARGETS) }),
@@ -105,12 +129,23 @@ const viewParams = z.strictObject({
   /** The viewer window's heading, shown as the plugin's words. */
   title: titleSchema,
   /** Who shares, shown as the plugin's words. */
-  sharerName: titleSchema.optional(),
-  media: mediaSchema
+  sharerName: titleSchema.optional()
 })
 const viewResult = z.union([
   z.object({ opened: z.literal(true) }),
   z.object({ opened: z.literal(false), reason: z.enum(['transport_unavailable', 'unsupported']) })
+])
+
+const provideMediaParams = z.strictObject({
+  shareId: pluginScreenShareIdSchema,
+  /** From the `screen.share.media_needed` or `screen.view.media_needed` event being answered. */
+  requestId: mediaRequestIdSchema,
+  media: mediaSchema
+})
+const provideMediaResult = z.union([
+  z.object({ accepted: z.literal(true) }),
+  /** No such open request for this plugin: never asked, already answered, expired or cancelled. */
+  z.object({ accepted: z.literal(false), reason: z.literal('unknown_request') })
 ])
 
 /** Worker-only screen sharing: Orca's own picker and pill decide and show what is shared. */
@@ -128,7 +163,7 @@ export const PLUGIN_SCREEN_SHARE_METHODS_API = {
   }),
   'screenShare.start': spec({
     summary:
-      "Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops.",
+      "Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Once they pick, `screen.share.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the share is live or refused. One share at a time; `screen.share.ended` says when it stops.",
     since: 5,
     scope: 'desktop',
     capability: 'screen:share',
@@ -149,7 +184,7 @@ export const PLUGIN_SCREEN_SHARE_METHODS_API = {
   }),
   'screenShare.view': spec({
     summary:
-      "Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`.",
+      "Opens Orca's viewer window on a share. `screen.view.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the viewer has it (`transport_unavailable` when no answer comes). Closing it stops viewing and fires `screen.view.ended`.",
     since: 5,
     scope: 'desktop',
     capability: 'screen:view',
@@ -157,5 +192,15 @@ export const PLUGIN_SCREEN_SHARE_METHODS_API = {
     surfaces: WORKER_ONLY,
     params: viewParams,
     result: viewResult
+  }),
+  'screenShare.provideMedia': spec({
+    summary: `Answers one \`screen.share.media_needed\` or \`screen.view.media_needed\` with the media server URL and a fresh token, within ${PLUGIN_SCREEN_SHARE_MEDIA_TIMEOUT_MS / 1000} s. Each request takes one answer, from the plugin it was sent to; Orca asks again whenever the transport reconnects.`,
+    since: 5,
+    scope: 'desktop',
+    capability: null,
+    mutation: true,
+    surfaces: WORKER_ONLY,
+    params: provideMediaParams,
+    result: provideMediaResult
   })
 }

@@ -161,6 +161,7 @@ function summarizeParams(method: string, params: unknown): string {
     case 'screenShare.start':
     case 'screenShare.stop':
     case 'screenShare.view':
+    case 'screenShare.provideMedia':
       return `share=${String(record.shareId)}`
     case 'storage.set':
     case 'storage.delete':

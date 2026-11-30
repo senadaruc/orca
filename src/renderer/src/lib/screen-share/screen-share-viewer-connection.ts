@@ -47,8 +47,7 @@ export function connectScreenShareViewer(handlers: ViewerHandlers): () => void {
     }
     handlers.onSession(session)
     const started = await getScreenShareTransport().subscribe({
-      url: session.media.url,
-      token: session.media.token,
+      getMedia: bridge.requestMedia,
       onTrack: (track) => {
         handlers.onTrack(track)
         report('live')

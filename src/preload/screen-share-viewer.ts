@@ -2,6 +2,7 @@ import type { IpcRenderer, ContextBridge } from 'electron'
 import {
   SCREEN_SHARE_LOOPBACK_SIGNAL_CHANNEL,
   SCREEN_SHARE_VIEWER_CLOSE_CHANNEL,
+  SCREEN_SHARE_VIEWER_MEDIA_CHANNEL,
   SCREEN_SHARE_VIEWER_SESSION_CHANNEL,
   SCREEN_SHARE_VIEWER_STATE_CHANNEL
 } from '../shared/screen-share/screen-share-ipc-channels'
@@ -16,6 +17,7 @@ const { ipcRenderer, contextBridge } = electron
 
 const bridge: ScreenShareViewerBridge = {
   getSession: () => ipcRenderer.invoke(SCREEN_SHARE_VIEWER_SESSION_CHANNEL),
+  requestMedia: () => ipcRenderer.invoke(SCREEN_SHARE_VIEWER_MEDIA_CHANNEL),
   reportState: (state) => ipcRenderer.invoke(SCREEN_SHARE_VIEWER_STATE_CHANNEL, state),
   close: () => ipcRenderer.invoke(SCREEN_SHARE_VIEWER_CLOSE_CHANNEL),
   sendLoopbackSignal: (signal) => ipcRenderer.invoke(SCREEN_SHARE_LOOPBACK_SIGNAL_CHANNEL, signal),

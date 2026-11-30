@@ -5,6 +5,7 @@ import type {
   PluginScreenShareStateChange,
   ScreenShareLoopbackSignal
 } from '../../shared/screen-share/plugin-screen-share-protocol'
+import type { ScreenShareMediaEndpoint } from '../../shared/screen-share/screen-share-capture-types'
 
 export type ScreenShareApi = {
   /** One-shot: lets the next getDisplayMedia from this window's top frame, within seconds, capture it. */
@@ -16,6 +17,8 @@ export type ScreenShareApi = {
   /** A plugin asks for a share; the window answers with `replyPluginStart` once the person decides. */
   onPluginStartRequest: (listener: (request: PluginScreenShareStartRequest) => void) => () => void
   replyPluginStart: (reply: PluginScreenShareStartReply) => Promise<void>
+  /** Asks the plugin that owns this share for media (URL and a fresh token); rejects on timeout. */
+  requestPluginMedia: (shareId: string) => Promise<ScreenShareMediaEndpoint>
   /** With `requestId`: close that picker; without: end the plugin's live share. */
   onPluginStop: (listener: (stop: { shareId: string; requestId?: string }) => void) => () => void
   reportPluginEnded: (ended: PluginScreenShareEnded) => Promise<void>

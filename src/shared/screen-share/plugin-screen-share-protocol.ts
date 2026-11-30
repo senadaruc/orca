@@ -3,7 +3,6 @@ import type {
   PLUGIN_SCREEN_SHARE_START_REFUSALS,
   PLUGIN_SCREEN_SHARE_TARGETS
 } from '../plugins/workers/plugin-host-api-screen-share-methods'
-import type { ScreenShareMediaEndpoint } from './screen-share-capture-types'
 
 export type PluginScreenShareTarget = (typeof PLUGIN_SCREEN_SHARE_TARGETS)[number]
 export type PluginScreenShareStartRefusal = (typeof PLUGIN_SCREEN_SHARE_START_REFUSALS)[number]
@@ -13,14 +12,13 @@ export type PluginScreenShareStartResult =
   | { started: true; target: PluginScreenShareTarget }
   | { started: false; reason: PluginScreenShareStartRefusal }
 
-/** Main asks the main window to show its picker for a plugin; the token reaches only this renderer. */
+/** Main asks the main window to show its picker for a plugin; media is fetched only after a pick. */
 export type PluginScreenShareStartRequest = {
   requestId: string
   shareId: string
   /** Plugin-controlled: shown boxed as data, never as Orca's wording. */
   pluginName: string
   title: string
-  media: ScreenShareMediaEndpoint
 }
 
 export type PluginScreenShareStartReply = {
@@ -36,14 +34,13 @@ export type PluginScreenShareStateChange = {
   target: PluginScreenShareTarget
 }
 
-/** What the viewer window shows and connects to; handed only to that window. */
+/** What the viewer window shows; its media is asked for separately, per connect. */
 export type ScreenShareViewerSession = {
   shareId: string
   /** Plugin-controlled, shown as data. */
   title: string
   sharerName: string | null
   pluginName: string
-  media: ScreenShareMediaEndpoint
 }
 
 export type ScreenShareViewerState = 'connecting' | 'live' | 'reconnecting' | 'ended'

@@ -37,6 +37,14 @@ function readMessage(payload: unknown): LoopbackMessage | null {
     : null
 }
 
+/** Tests hand out `loopback-expires-at:<ms>` tokens, refused once stale like a real server's. */
+function refuseExpiredLoopbackToken(token: string): void {
+  const expiresAt = /^loopback-expires-at:(\d+)$/.exec(token)?.[1]
+  if (expiresAt && Date.now() > Number(expiresAt)) {
+    throw new Error('The media token has expired.')
+  }
+}
+
 async function encodeFrame(frame: VideoFrame): Promise<ArrayBuffer> {
   const scale = Math.min(1, MAX_FRAME_WIDTH / frame.displayWidth)
   const canvas = new OffscreenCanvas(
@@ -52,14 +60,17 @@ async function encodeFrame(frame: VideoFrame): Promise<ArrayBuffer> {
  * Dev and test only: carries a share between this machine's windows as JPEG frames relayed by main,
  * about ten a second, so publish→view runs without a media server. Why not WebRTC: the main window
  * refuses non-proxied UDP (its plugin frames share the renderer), so a local peer pair never
- * connects. The room is the media URL; the token is not checked.
+ * connects. The room is the media URL; the token is not checked. It asks for media once per
+ * connect and never reconnects, so it never asks again.
  */
 export function createLoopbackScreenShareTransport(
   signalling: ScreenShareLoopbackSignalling
 ): ScreenShareTransport {
   return {
     kind: 'loopback',
-    async publish({ url, track }) {
+    async publish({ getMedia, track }) {
+      const { url, token } = await getMedia()
+      refuseExpiredLoopbackToken(token)
       // Tests widen the window between the picker and a live share with `?publishDelayMs=`.
       const delayMs = Math.min(10_000, Number(new URL(url).searchParams.get('publishDelayMs')) || 0)
       if (delayMs > 0) {
@@ -107,7 +118,9 @@ export function createLoopbackScreenShareTransport(
         }
       }
     },
-    async subscribe({ url, onTrack, onEnded, onStateChange }) {
+    async subscribe({ getMedia, onTrack, onEnded, onStateChange }) {
+      const { url, token } = await getMedia()
+      refuseExpiredLoopbackToken(token)
       const canvas = document.createElement('canvas')
       const context = canvas.getContext('2d')
       const stream = canvas.captureStream()

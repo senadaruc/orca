@@ -48,9 +48,10 @@ Methods whose capability is `none` need no capability but still need the plugin 
 | [`sessions.transferDirectory`](#sessionstransferdirectory) | `session:write` | worker | no | 1.5 | This plugin's folder for chat transcripts: `sessions.exportBundle` writes there, and `sessions.importAndOpen` reads only from there. |
 | [`sessions.importAndOpen`](#sessionsimportandopen) | `session:write` | worker | yes | 1.5 | Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace, written under the Claude account home of the host that owns it (this machine or a paired Orca server), or starts a fresh chat, and leaves the brief unsent in its composer. |
 | [`screenShare.isSupported`](#screenshareissupported) | none | worker | no | 1.5 | Whether this Orca can share its window or one pane, and whether a media transport is installed. |
-| [`screenShare.start`](#screensharestart) | `screen:share` | worker | yes | 1.5 | Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops. |
+| [`screenShare.start`](#screensharestart) | `screen:share` | worker | yes | 1.5 | Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Once they pick, `screen.share.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the share is live or refused. One share at a time; `screen.share.ended` says when it stops. |
 | [`screenShare.stop`](#screensharestop) | `screen:share` | worker | yes | 1.5 | Stops this plugin's share; `screen.share.ended` follows with `stopped_by_plugin`. |
-| [`screenShare.view`](#screenshareview) | `screen:view` | worker | yes | 1.5 | Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`. |
+| [`screenShare.view`](#screenshareview) | `screen:view` | worker | yes | 1.5 | Opens Orca's viewer window on a share. `screen.view.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the viewer has it (`transport_unavailable` when no answer comes). Closing it stops viewing and fires `screen.view.ended`. |
+| [`screenShare.provideMedia`](#screenshareprovidemedia) | none | worker | yes | 1.5 | Answers one `screen.share.media_needed` or `screen.view.media_needed` with the media server URL and a fresh token, within 15 s. Each request takes one answer, from the plugin it was sent to; Orca asks again whenever the transport reconnects. |
 
 ### `workspace.readContext`
 
@@ -193,7 +194,7 @@ The agents in the focused workspace: their terminal, title, agent kind and statu
 Delivers a workspace or agent event to this panel as `orca.on(event)`; needs the event's read capability. The frame APIs call it for you.
 
 ```ts
-(params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended" }) => { ok: true }
+(params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended" | "screen.share.media_needed" | "screen.view.media_needed" }) => { ok: true }
 ```
 
 ### `statusBar.update`
@@ -342,10 +343,10 @@ Whether this Orca can share its window or one pane, and whether a media transpor
 
 ### `screenShare.start`
 
-Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops.
+Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Once they pick, `screen.share.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the share is live or refused. One share at a time; `screen.share.ended` says when it stops.
 
 ```ts
-(params: { shareId: string; title: string; media: { url: string; token: string } }) => { started: true; target: "window" | "pane" } | { started: false; reason: "cancelled" | "busy" | "transport_unavailable" | "unsupported" | "capture_failed" | "publish_failed" }
+(params: { shareId: string; title: string }) => { started: true; target: "window" | "pane" } | { started: false; reason: "cancelled" | "busy" | "transport_unavailable" | "unsupported" | "capture_failed" | "publish_failed" }
 ```
 
 ### `screenShare.stop`
@@ -358,10 +359,18 @@ Stops this plugin's share; `screen.share.ended` follows with `stopped_by_plugin`
 
 ### `screenShare.view`
 
-Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`.
+Opens Orca's viewer window on a share. `screen.view.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the viewer has it (`transport_unavailable` when no answer comes). Closing it stops viewing and fires `screen.view.ended`.
 
 ```ts
-(params: { shareId: string; title: string; sharerName?: string; media: { url: string; token: string } }) => { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }
+(params: { shareId: string; title: string; sharerName?: string }) => { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }
+```
+
+### `screenShare.provideMedia`
+
+Answers one `screen.share.media_needed` or `screen.view.media_needed` with the media server URL and a fresh token, within 15 s. Each request takes one answer, from the plugin it was sent to; Orca asks again whenever the transport reconnects.
+
+```ts
+(params: { shareId: string; requestId: string; media: { url: string; token: string } }) => { accepted: true } | { accepted: false; reason: "unknown_request" }
 ```
 
 ## Events
@@ -378,6 +387,8 @@ A worker receives the events its manifest lists in `contributes.events` through 
 | `screen.share.state` | `{ shareId: string; state: "live" \| "reconnecting"; target: "window" \| "pane" }` | This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it. |
 | `screen.share.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" \| "plugin_stopped" }` | This plugin's share stopped, and why. Only the plugin that started it hears it. |
 | `screen.view.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" \| "plugin_stopped" }` | Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it. |
+| `screen.share.media_needed` | `{ shareId: string; requestId: string }` | This plugin's share is ready to publish or its transport is reconnecting: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the share fails. Only that plugin hears it. |
+| `screen.view.media_needed` | `{ shareId: string; requestId: string }` | The viewer this plugin opened needs its media server: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the viewer fails. Only that plugin hears it. |
 
 ## Hooks
 

@@ -12,7 +12,6 @@ export type PluginScreenShareBroker = {
       pluginName: string
       shareId: string
       title: string
-      media: ScreenShareMediaEndpoint
     },
     signal?: AbortSignal
   ) => Promise<PluginScreenShareStartResult>
@@ -23,8 +22,14 @@ export type PluginScreenShareBroker = {
     shareId: string
     title: string
     sharerName: string | null
-    media: ScreenShareMediaEndpoint
-  }) => { opened: true } | { opened: false; reason: 'transport_unavailable' | 'unsupported' }
+  }) => Promise<
+    { opened: true } | { opened: false; reason: 'transport_unavailable' | 'unsupported' }
+  >
+  /** False for a request this plugin was not asked, or one already answered, expired or withdrawn. */
+  provideMedia: (
+    pluginKey: string,
+    answer: { shareId: string; requestId: string; media: ScreenShareMediaEndpoint }
+  ) => boolean
 }
 
 let broker: PluginScreenShareBroker | null = null

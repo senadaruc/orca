@@ -13,3 +13,6 @@ export const SCREEN_SHARE_LOOPBACK_SIGNAL_CHANNEL = 'screenShare:loopbackSignal'
 export const SCREEN_SHARE_VIEWER_SESSION_CHANNEL = 'screenShareViewer:session'
 export const SCREEN_SHARE_VIEWER_STATE_CHANNEL = 'screenShareViewer:state'
 export const SCREEN_SHARE_VIEWER_CLOSE_CHANNEL = 'screenShareViewer:close'
+/** Main window or viewer: asks the owning plugin for media (URL and a fresh token). */
+export const SCREEN_SHARE_PLUGIN_MEDIA_CHANNEL = 'screenShare:pluginMedia'
+export const SCREEN_SHARE_VIEWER_MEDIA_CHANNEL = 'screenShareViewer:media'

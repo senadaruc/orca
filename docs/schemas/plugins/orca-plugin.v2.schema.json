@@ -208,9 +208,9 @@
         },
         "events": {
           "default": [],
-          "description": "Events delivered to the plugin worker. At most 8.",
+          "description": "Events delivered to the plugin worker. At most 10.",
           "x-orca-since": "1.4.160",
-          "maxItems": 8,
+          "maxItems": 10,
           "type": "array",
           "items": {
             "$ref": "#/$defs/EventContribution"
@@ -740,7 +740,9 @@
             "agent.session.changed",
             "screen.share.state",
             "screen.share.ended",
-            "screen.view.ended"
+            "screen.view.ended",
+            "screen.share.media_needed",
+            "screen.view.media_needed"
           ],
           "description": "Event delivered to the plugin worker.",
           "x-orca-since": "1.4.160",
@@ -750,9 +752,11 @@
             "agent.status.changed": "1.4.160",
             "workspace.changed": "1.4.246",
             "agent.session.changed": "1.4.254",
-            "screen.share.state": "1.4.254",
-            "screen.share.ended": "1.4.254",
-            "screen.view.ended": "1.4.254"
+            "screen.share.state": "1.4.255",
+            "screen.share.ended": "1.4.255",
+            "screen.view.ended": "1.4.255",
+            "screen.share.media_needed": "1.4.255",
+            "screen.view.media_needed": "1.4.255"
           }
         }
       },
@@ -1602,8 +1606,8 @@
             "session:read": "1.4.254",
             "session:write": "1.4.254",
             "workspace:git": "1.4.254",
-            "screen:share": "1.4.254",
-            "screen:view": "1.4.254"
+            "screen:share": "1.4.255",
+            "screen:view": "1.4.255"
           }
         }
       },

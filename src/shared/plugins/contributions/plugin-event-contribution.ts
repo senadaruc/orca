@@ -20,7 +20,9 @@ export const PLUGIN_EVENT_NAMES = [
   'agent.session.changed',
   'screen.share.state',
   'screen.share.ended',
-  'screen.view.ended'
+  'screen.view.ended',
+  'screen.share.media_needed',
+  'screen.view.media_needed'
 ] as const
 export const PLUGIN_EVENT_SUBSCRIPTION_LIMIT = PLUGIN_EVENT_NAMES.length
 
@@ -35,7 +37,9 @@ export const PLUGIN_EVENT_SINCE: Record<PluginEventName, string> = {
   'agent.session.changed': PLUGIN_SESSIONS_SINCE,
   'screen.share.state': PLUGIN_SCREEN_SHARE_SINCE,
   'screen.share.ended': PLUGIN_SCREEN_SHARE_SINCE,
-  'screen.view.ended': PLUGIN_SCREEN_SHARE_SINCE
+  'screen.view.ended': PLUGIN_SCREEN_SHARE_SINCE,
+  'screen.share.media_needed': PLUGIN_SCREEN_SHARE_SINCE,
+  'screen.view.media_needed': PLUGIN_SCREEN_SHARE_SINCE
 }
 
 /** Format 1 event names, rewritten on parse and still dispatched to handlers registered under them. */
@@ -53,7 +57,9 @@ export const PLUGIN_EVENT_CAPABILITY: Record<PluginEventName, PluginCapabilityKi
   'agent.session.changed': 'session:read',
   'screen.share.state': 'screen:share',
   'screen.share.ended': 'screen:share',
-  'screen.view.ended': 'screen:view'
+  'screen.view.ended': 'screen:view',
+  'screen.share.media_needed': 'screen:share',
+  'screen.view.media_needed': 'screen:view'
 }
 
 export const pluginEventContributionSchema = z

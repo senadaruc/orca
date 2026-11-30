@@ -33,6 +33,7 @@ type OpenViewer = {
   session: ScreenShareViewerSession
   handlers: ViewerHandlers
   closeReason: 'closed' | 'replaced'
+  room: string | null
 }
 
 let viewer: OpenViewer | null = null
@@ -42,8 +43,20 @@ export function getScreenShareViewerContents(): WebContents | null {
   return viewer && !viewer.window.isDestroyed() ? viewer.window.webContents : null
 }
 
+/** The media URL the open viewer was last given: the dev loopback relay's room. */
 export function screenShareViewerRoom(): string | null {
-  return getScreenShareViewerContents() ? (viewer?.session.media.url ?? null) : null
+  return getScreenShareViewerContents() ? (viewer?.room ?? null) : null
+}
+
+export function setScreenShareViewerRoom(contents: WebContents, room: string): void {
+  if (viewer && getScreenShareViewerContents() === contents) {
+    viewer.room = room
+  }
+}
+
+/** The open viewer's own top frame, for its IPC. */
+export function isScreenShareViewerSender(event: IpcMainInvokeEvent): boolean {
+  return viewerSender(event) !== null
 }
 
 function viewerSender(event: IpcMainInvokeEvent): OpenViewer | null {
@@ -118,7 +131,7 @@ export function openScreenShareViewer(
   window.on('page-title-updated', (event) => event.preventDefault())
   window.once('ready-to-show', () => showWindowWithoutStealingFocus(window))
 
-  const open: OpenViewer = { window, session, handlers, closeReason: 'closed' }
+  const open: OpenViewer = { window, session, handlers, closeReason: 'closed', room: null }
   viewer = open
   window.on('closed', () => {
     if (viewer === open) {

@@ -138,7 +138,7 @@ declare module 'orca/host' {
     }
     /** Delivers a workspace or agent event to this panel as `orca.on(event)`; needs the event's read capability. The frame APIs call it for you. Since host API 1.2. */
     "events.subscribe": {
-      params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended" }
+      params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended" | "screen.share.media_needed" | "screen.view.media_needed" }
       result: { ok: true }
       surfaces: "panel" | "editor"
     }
@@ -250,9 +250,9 @@ declare module 'orca/host' {
       result: { supported: boolean; targets: ("window" | "pane")[]; transport: boolean }
       surfaces: "worker"
     }
-    /** Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops. Since host API 1.5. */
+    /** Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Once they pick, `screen.share.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the share is live or refused. One share at a time; `screen.share.ended` says when it stops. Since host API 1.5. */
     "screenShare.start": {
-      params: { shareId: string; title: string; media: { url: string; token: string } }
+      params: { shareId: string; title: string }
       result: { started: true; target: "window" | "pane" } | { started: false; reason: "cancelled" | "busy" | "transport_unavailable" | "unsupported" | "capture_failed" | "publish_failed" }
       surfaces: "worker"
     }
@@ -262,10 +262,16 @@ declare module 'orca/host' {
       result: { stopped: boolean }
       surfaces: "worker"
     }
-    /** Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`. Since host API 1.5. */
+    /** Opens Orca's viewer window on a share. `screen.view.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the viewer has it (`transport_unavailable` when no answer comes). Closing it stops viewing and fires `screen.view.ended`. Since host API 1.5. */
     "screenShare.view": {
-      params: { shareId: string; title: string; sharerName?: string; media: { url: string; token: string } }
+      params: { shareId: string; title: string; sharerName?: string }
       result: { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }
+      surfaces: "worker"
+    }
+    /** Answers one `screen.share.media_needed` or `screen.view.media_needed` with the media server URL and a fresh token, within 15 s. Each request takes one answer, from the plugin it was sent to; Orca asks again whenever the transport reconnects. Since host API 1.5. */
+    "screenShare.provideMedia": {
+      params: { shareId: string; requestId: string; media: { url: string; token: string } }
+      result: { accepted: true } | { accepted: false; reason: "unknown_request" }
       surfaces: "worker"
     }
   }
@@ -304,6 +310,10 @@ declare module 'orca/host' {
     "screen.share.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }
     /** Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it. */
     "screen.view.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }
+    /** This plugin's share is ready to publish or its transport is reconnecting: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the share fails. Only that plugin hears it. */
+    "screen.share.media_needed": { shareId: string; requestId: string }
+    /** The viewer this plugin opened needs its media server: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the viewer fails. Only that plugin hears it. */
+    "screen.view.media_needed": { shareId: string; requestId: string }
   }
   export type PluginEventName = keyof PluginEvents
 

@@ -13,6 +13,7 @@ import type {
 } from '../../../shared/screen-share/plugin-screen-share-protocol'
 import {
   SCREEN_SHARE_PLUGIN_ENDED_CHANNEL,
+  SCREEN_SHARE_PLUGIN_MEDIA_CHANNEL,
   SCREEN_SHARE_PLUGIN_START_REPLY_CHANNEL,
   SCREEN_SHARE_PLUGIN_START_REQUEST_CHANNEL,
   SCREEN_SHARE_PLUGIN_STATE_CHANNEL,
@@ -22,6 +23,8 @@ import {
 import { isTrustedUIRenderer } from '../../ipc/ui'
 import { onScreenShareCaptureActivity } from '../../window/screen-share-capture-grant'
 import { createPluginScreenShareViewers } from './plugin-screen-share-viewers'
+import { createPluginScreenShareMediaRequests } from './plugin-screen-share-media-requests'
+import { isOneOf, readRecord } from './screen-share-ipc-payloads'
 import { installScreenShareLoopbackRelay } from './screen-share-loopback-relay'
 import { setPluginScreenShareBroker } from './plugin-screen-share-broker-registry'
 
@@ -32,16 +35,6 @@ type PendingStart = {
   settle: (result: PluginScreenShareStartResult) => void
 }
 type ActiveShare = { pluginKey: string; shareId: string; target: PluginScreenShareTarget }
-
-function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
-  return values.some((candidate) => candidate === value)
-}
-
-function readRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : null
-}
 
 /**
  * Plugins ask; Orca's main window decides. A start shows the window's own picker, and only the
@@ -65,7 +58,8 @@ export function installPluginScreenShareBroker(options: {
   const watched = new WeakSet<WebContents>()
   // Requests already answered, so a late `started` reply can be stopped instead of left running.
   const settledShareIds = new Map<string, string>()
-  const viewers = createPluginScreenShareViewers(options.emitToPlugin)
+  const media = createPluginScreenShareMediaRequests(options.emitToPlugin)
+  const viewers = createPluginScreenShareViewers(options.emitToPlugin, media)
 
   const mainContents = (): WebContents | null => {
     const window = options.getMainWindow()
@@ -84,6 +78,7 @@ export function installPluginScreenShareBroker(options: {
     const ended = active
     active = null
     if (ended) {
+      media.cancel(ended.shareId, 'publisher')
       options.emitToPlugin(ended.pluginKey, 'screen.share.ended', {
         shareId: ended.shareId,
         reason
@@ -107,6 +102,7 @@ export function installPluginScreenShareBroker(options: {
   }
   const cancelPending = (): void => {
     if (pending) {
+      media.cancel(pending.shareId, 'publisher')
       sendStop({ shareId: pending.shareId, requestId: pending.requestId })
       settlePending({ started: false, reason: 'cancelled' })
     }
@@ -204,6 +200,18 @@ export function installPluginScreenShareBroker(options: {
     }
   })
 
+  ipcMain.removeHandler(SCREEN_SHARE_PLUGIN_MEDIA_CHANNEL)
+  // The publisher's token goes to the main window, and only for a share it is starting or running.
+  ipcMain.handle(SCREEN_SHARE_PLUGIN_MEDIA_CHANNEL, (event, request: unknown) => {
+    const shareId = readRecord(request)?.shareId
+    const owner =
+      pending?.shareId === shareId ? pending : active?.shareId === shareId ? active : null
+    if (!fromMainWindow(event) || !owner) {
+      throw new Error('No share is waiting for media.')
+    }
+    return media.ask({ pluginKey: owner.pluginKey, shareId: owner.shareId, role: 'publisher' })
+  })
+
   installScreenShareLoopbackRelay({
     enabled: options.relayLoopbackSignals,
     fromMainWindow,
@@ -269,8 +277,7 @@ export function installPluginScreenShareBroker(options: {
           requestId,
           shareId: input.shareId,
           pluginName: input.pluginName,
-          title: input.title,
-          media: input.media
+          title: input.title
         })
       })
     },
@@ -291,21 +298,21 @@ export function installPluginScreenShareBroker(options: {
       sendStop({ shareId })
       return true
     },
-    view: (input) => {
+    view: async (input) => {
       if (!mainContents()) {
         return { opened: false, reason: 'unsupported' }
       }
       if (!transportAvailable) {
         return { opened: false, reason: 'transport_unavailable' }
       }
-      viewers.open(input.pluginKey, {
+      const connected = await viewers.open(input.pluginKey, {
         shareId: input.shareId,
         title: input.title,
         sharerName: input.sharerName,
-        pluginName: input.pluginName,
-        media: input.media
+        pluginName: input.pluginName
       })
-      return { opened: true }
-    }
+      return connected ? { opened: true } : { opened: false, reason: 'transport_unavailable' }
+    },
+    provideMedia: (pluginKey, answer) => media.answer(pluginKey, answer)
   })
 }

@@ -22,8 +22,7 @@ export const PLUGIN_SCREEN_SHARE_HANDLERS = {
         pluginKey: pluginId,
         pluginName: scope.pluginName ?? pluginId,
         shareId: params.shareId,
-        title: params.title,
-        media: params.media
+        title: params.title
       },
       scope.signal
     )
@@ -50,8 +49,12 @@ export const PLUGIN_SCREEN_SHARE_HANDLERS = {
       pluginName: scope.pluginName ?? pluginId,
       shareId: params.shareId,
       title: params.title,
-      sharerName: params.sharerName ?? null,
-      media: params.media
+      sharerName: params.sharerName ?? null
     })
-  })
+  }),
+  'screenShare.provideMedia': bind(api['screenShare.provideMedia'], async (params, { pluginId }) =>
+    getPluginScreenShareBroker()?.provideMedia(pluginId, params)
+      ? { accepted: true as const }
+      : { accepted: false as const, reason: 'unknown_request' as const }
+  )
 } satisfies Record<string, BoundPluginHostMethod>

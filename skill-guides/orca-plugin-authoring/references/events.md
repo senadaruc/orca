@@ -16,12 +16,16 @@ List each in `contributes.events` (`{ "on": "<event>" }`), with `main`, the `tru
   `{ context: { branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null }`
 - `agent.session.changed` (capability `session:read`; since 1.4.254): An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to.
   `{ sessionId: string; cursor: { epoch: string; sequence: number } }`
-- `screen.share.state` (capability `screen:share`; since 1.4.254): This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it.
+- `screen.share.state` (capability `screen:share`; since 1.4.255): This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it.
   `{ shareId: string; state: "live" | "reconnecting"; target: "window" | "pane" }`
-- `screen.share.ended` (capability `screen:share`; since 1.4.254): This plugin's share stopped, and why. Only the plugin that started it hears it.
+- `screen.share.ended` (capability `screen:share`; since 1.4.255): This plugin's share stopped, and why. Only the plugin that started it hears it.
   `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }`
-- `screen.view.ended` (capability `screen:view`; since 1.4.254): Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it.
+- `screen.view.ended` (capability `screen:view`; since 1.4.255): Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it.
   `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }`
+- `screen.share.media_needed` (capability `screen:share`; since 1.4.255): This plugin's share is ready to publish or its transport is reconnecting: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the share fails. Only that plugin hears it.
+  `{ shareId: string; requestId: string }`
+- `screen.view.media_needed` (capability `screen:view`; since 1.4.255): The viewer this plugin opened needs its media server: answer with `screenShare.provideMedia` and a fresh token within 15 s, or the viewer fails. Only that plugin hears it.
+  `{ shareId: string; requestId: string }`
 
 ## Frame events (`orca.on(event, handler)` in HTML panels and custom editors)
 

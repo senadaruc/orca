@@ -27,8 +27,8 @@ type PluginShare = {
   endReason: PluginScreenShareEndReason | null
 }
 
-// Media tokens stay here, out of any store React or devtools can read.
-const pendingMedia = new Map<string, PluginScreenShareStartRequest>()
+// Open plugin requests; media is asked for only once the person picked, see `publish` below.
+const pendingRequests = new Map<string, PluginScreenShareStartRequest>()
 // Captures started for a request still connecting, so a cancel ends them at once.
 const connectingCaptures = new Map<string, ScreenShareCapture>()
 let activeShare: PluginShare | null = null
@@ -49,7 +49,7 @@ function captureEndReason(reason: ScreenShareEndReason): PluginScreenShareEndRea
 }
 
 function reply(requestId: string, result: PluginScreenShareStartResult): void {
-  if (pendingMedia.delete(requestId)) {
+  if (pendingRequests.delete(requestId)) {
     void window.api.screenShare?.replyPluginStart({ requestId, result })
   }
 }
@@ -69,13 +69,13 @@ export async function startPluginScreenShare(
   target: ScreenShareTarget,
   name: ScreenShareTargetName
 ): Promise<void> {
-  const request = pendingMedia.get(requestId)
+  const request = pendingRequests.get(requestId)
   const api = window.api.screenShare
   if (!request || !api) {
     return
   }
   // Main may cancel at any await below (plugin stop, worker gone); cancellation always wins.
-  const cancelled = (): boolean => !pendingMedia.has(requestId)
+  const cancelled = (): boolean => !pendingRequests.has(requestId)
   const capture = await startScreenShare(
     target,
     name,
@@ -109,7 +109,7 @@ async function publishPluginScreenShare(
     capture.stop()
     return
   }
-  const cancelled = (): boolean => !pendingMedia.has(requestId)
+  const cancelled = (): boolean => !pendingRequests.has(requestId)
   const share: PluginShare = { shareId: request.shareId, endReason: null }
   const pluginTarget = target.target
   let publication: { stop: () => void } | null = null
@@ -128,8 +128,8 @@ async function publishPluginScreenShare(
   })
   try {
     publication = await getScreenShareTransport().publish({
-      url: request.media.url,
-      token: request.media.token,
+      // Asked for now, not at request time: media server tokens are short-lived.
+      getMedia: () => api.requestPluginMedia(request.shareId),
       track: capture.track,
       onEnded: () => {
         share.endReason ??= 'transport_ended'
@@ -171,14 +171,14 @@ export function installPluginScreenShareRequests(): () => void {
   const offStart = api.onPluginStartRequest((request) => {
     const session = useScreenShareSessionStore.getState()
     // One share and one picker at a time.
-    if (session.pickerOpen || session.capture || pendingMedia.size > 0) {
+    if (session.pickerOpen || session.capture || pendingRequests.size > 0) {
       void api.replyPluginStart({
         requestId: request.requestId,
         result: { started: false, reason: 'busy' }
       })
       return
     }
-    pendingMedia.set(request.requestId, request)
+    pendingRequests.set(request.requestId, request)
     useScreenShareSessionStore.setState({
       pickerOpen: true,
       pluginRequest: {
@@ -192,7 +192,7 @@ export function installPluginScreenShareRequests(): () => void {
   const offStop = api.onPluginStop(({ shareId, requestId }) => {
     if (requestId) {
       // Main already answered the plugin; the picker and any capture for it go.
-      pendingMedia.delete(requestId)
+      pendingRequests.delete(requestId)
       connectingCaptures.get(requestId)?.stop()
       if (useScreenShareSessionStore.getState().pluginRequest?.requestId === requestId) {
         useScreenShareSessionStore.setState({ pickerOpen: false, pluginRequest: null })

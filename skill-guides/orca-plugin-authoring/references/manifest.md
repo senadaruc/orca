@@ -35,7 +35,7 @@
 
 - `panels` (PanelContribution[], since 1.4.160): Sidebar panels. At most 64.
 - `commands` (CommandContribution[], since 1.4.160): Command palette entries. At most 256.
-- `events` (EventContribution[], since 1.4.160): Events delivered to the plugin worker. At most 8.
+- `events` (EventContribution[], since 1.4.160): Events delivered to the plugin worker. At most 10.
 - `hooks` (HookContribution[], since 1.4.248): Hooks the worker runs before or after Orca acts; Orca waits only on plugins that list one. At most 8.
 - `languagePacks` (LanguagePackContribution[], since 1.4.160): Interface translations. At most 16.
 - `keybindings` (KeybindingContribution[], since 1.4.160): Keyboard shortcuts for contributed commands. At most 256.
@@ -76,7 +76,7 @@ A command palette entry. Requires the `declarative` execution profile or higher.
 
 An event subscription. Requires `main`, the `trusted-worker` execution profile and the capability of the event's domain: `workspace:read` for workspace events, `agent:read` for agent status, `session:read` for agent chats, `screen:share` or `screen:view` for the plugin's own screen shares.
 
-- `on` ("workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended", required, since 1.4.160): Event delivered to the plugin worker.
+- `on` (one of workspace.created, workspace.removed, agent.status.changed, workspace.changed, agent.session.changed, screen.share.state, screen.share.ended, screen.view.ended, screen.share.media_needed, screen.view.media_needed, required, since 1.4.160): Event delivered to the plugin worker.
 
 ## HookContribution
 

@@ -44,19 +44,31 @@ export type ScreenShareTransportCallbacks = {
 }
 
 /**
+ * Asks the owning plugin for a media server endpoint with a fresh token, each call a new request.
+ * Rejects when the plugin does not answer in time or the share was withdrawn meanwhile.
+ */
+export type ScreenShareMediaSource = () => Promise<ScreenShareMediaEndpoint>
+
+/**
  * Where a capture leaves the machine (LiveKit, later). One module implements it and registers it in
  * the renderer that holds the track; `publish` sends a live track, `subscribe` receives one. Both
- * resolve once connected and reject when they cannot connect. `stop()` disconnects and must not
- * stop the published track: the capture owns it.
+ * call `getMedia` to connect, and again for every reconnect (tokens are short-lived), and resolve
+ * once connected or reject when they cannot connect. `stop()` disconnects and must not stop the
+ * published track: the capture owns it.
  */
 export type ScreenShareTransport = {
   /** Names the implementation in diagnostics, e.g. `livekit` or `loopback`. */
   readonly kind: string
   publish: (
-    request: ScreenShareMediaEndpoint & ScreenShareTransportCallbacks & { track: MediaStreamTrack }
+    request: ScreenShareTransportCallbacks & {
+      getMedia: ScreenShareMediaSource
+      track: MediaStreamTrack
+    }
   ) => Promise<{ stop: () => void }>
   subscribe: (
-    request: ScreenShareMediaEndpoint &
-      ScreenShareTransportCallbacks & { onTrack: (track: MediaStreamTrack) => void }
+    request: ScreenShareTransportCallbacks & {
+      getMedia: ScreenShareMediaSource
+      onTrack: (track: MediaStreamTrack) => void
+    }
   ) => Promise<{ stop: () => void }>
 }
