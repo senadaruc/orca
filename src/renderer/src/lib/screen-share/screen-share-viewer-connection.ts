@@ -2,12 +2,11 @@ import type {
   ScreenShareViewerSession,
   ScreenShareViewerState
 } from '../../../../shared/screen-share/plugin-screen-share-protocol'
-import { createLoopbackScreenShareTransport } from './loopback-screen-share-transport'
 import {
   getScreenShareTransport,
-  isScreenShareTransportAvailable,
-  registerScreenShareTransport
+  isScreenShareTransportAvailable
 } from './screen-share-transport-registry'
+import { installScreenShareTransport } from './screen-share-transport-routing'
 
 type ViewerHandlers = {
   onSession: (session: ScreenShareViewerSession) => void
@@ -22,15 +21,10 @@ export function connectScreenShareViewer(handlers: ViewerHandlers): () => void {
     handlers.onState('ended')
     return () => {}
   }
-  // No media server transport ships yet; dev builds view the same-machine loopback.
-  if (import.meta.env.DEV) {
-    registerScreenShareTransport(
-      createLoopbackScreenShareTransport({
-        send: bridge.sendLoopbackSignal,
-        onSignal: bridge.onLoopbackSignal
-      })
-    )
-  }
+  installScreenShareTransport({
+    send: bridge.sendLoopbackSignal,
+    onSignal: bridge.onLoopbackSignal
+  })
   let disconnected = false
   let subscription: { stop: () => void } | null = null
   const report = (state: ScreenShareViewerState): void => {
