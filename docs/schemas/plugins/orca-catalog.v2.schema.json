@@ -349,7 +349,7 @@
               "notifications:show"
             ]
           ],
-          "maxItems": 14,
+          "maxItems": 16,
           "type": "array",
           "items": {
             "type": "string",
@@ -367,7 +367,9 @@
               "appearance:write",
               "session:read",
               "session:write",
-              "workspace:git"
+              "workspace:git",
+              "screen:share",
+              "screen:view"
             ]
           }
         },

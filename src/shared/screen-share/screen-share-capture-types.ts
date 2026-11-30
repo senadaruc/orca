@@ -28,3 +28,35 @@ export type ScreenShareCapture = {
 export type ScreenShareTrackSink = {
   attach: (capture: ScreenShareCapture) => () => void
 }
+
+/** A media server endpoint; the token is a secret held in memory only, never logged or stored. */
+export type ScreenShareMediaEndpoint = { url: string; token: string }
+
+/** Why a transport ended a publication or subscription on its own. */
+export type ScreenShareTransportEndReason = 'disconnected' | 'remote-ended' | 'failed'
+
+export type ScreenShareTransportState = 'live' | 'reconnecting'
+
+export type ScreenShareTransportCallbacks = {
+  /** Called once, when the transport gives up; not called after `stop()`. */
+  onEnded: (reason: ScreenShareTransportEndReason) => void
+  onStateChange?: (state: ScreenShareTransportState) => void
+}
+
+/**
+ * Where a capture leaves the machine (LiveKit, later). One module implements it and registers it in
+ * the renderer that holds the track; `publish` sends a live track, `subscribe` receives one. Both
+ * resolve once connected and reject when they cannot connect. `stop()` disconnects and must not
+ * stop the published track: the capture owns it.
+ */
+export type ScreenShareTransport = {
+  /** Names the implementation in diagnostics, e.g. `livekit` or `loopback`. */
+  readonly kind: string
+  publish: (
+    request: ScreenShareMediaEndpoint & ScreenShareTransportCallbacks & { track: MediaStreamTrack }
+  ) => Promise<{ stop: () => void }>
+  subscribe: (
+    request: ScreenShareMediaEndpoint &
+      ScreenShareTransportCallbacks & { onTrack: (track: MediaStreamTrack) => void }
+  ) => Promise<{ stop: () => void }>
+}

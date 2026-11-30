@@ -47,6 +47,10 @@ Methods whose capability is `none` need no capability but still need the plugin 
 | [`sessions.exportBundle`](#sessionsexportbundle) | `session:read` | worker | yes | 1.5 | Hands a chat over: Orca's excerpt of it, who and where it ran, and, for a Claude chat on this machine or a paired Orca server, a copy of its transcript without account ids or spend, written to `sessions.transferDirectory` on this machine (25 MiB at most). |
 | [`sessions.transferDirectory`](#sessionstransferdirectory) | `session:write` | worker | no | 1.5 | This plugin's folder for chat transcripts: `sessions.exportBundle` writes there, and `sessions.importAndOpen` reads only from there. |
 | [`sessions.importAndOpen`](#sessionsimportandopen) | `session:write` | worker | yes | 1.5 | Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace, written under the Claude account home of the host that owns it (this machine or a paired Orca server), or starts a fresh chat, and leaves the brief unsent in its composer. |
+| [`screenShare.isSupported`](#screenshareissupported) | none | worker | no | 1.5 | Whether this Orca can share its window or one pane, and whether a media transport is installed. |
+| [`screenShare.start`](#screensharestart) | `screen:share` | worker | yes | 1.5 | Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops. |
+| [`screenShare.stop`](#screensharestop) | `screen:share` | worker | yes | 1.5 | Stops this plugin's share; `screen.share.ended` follows with `stopped_by_plugin`. |
+| [`screenShare.view`](#screenshareview) | `screen:view` | worker | yes | 1.5 | Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`. |
 
 ### `workspace.readContext`
 
@@ -189,7 +193,7 @@ The agents in the focused workspace: their terminal, title, agent kind and statu
 Delivers a workspace or agent event to this panel as `orca.on(event)`; needs the event's read capability. The frame APIs call it for you.
 
 ```ts
-(params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" }) => { ok: true }
+(params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended" }) => { ok: true }
 ```
 
 ### `statusBar.update`
@@ -328,9 +332,41 @@ Opens a handed-over chat in a workspace: resumes an exported Claude transcript u
 (params: { workspaceId: string; transcriptPath?: string; sourceCwd?: string; sourceSessionId?: string; brief: string; title?: string; agent?: string }) => { sessionId: string; resumed: boolean; draftPlaced: boolean; brief?: string }
 ```
 
+### `screenShare.isSupported`
+
+Whether this Orca can share its window or one pane, and whether a media transport is installed.
+
+```ts
+(params?: {}) => { supported: boolean; targets: ("window" | "pane")[]; transport: boolean }
+```
+
+### `screenShare.start`
+
+Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops.
+
+```ts
+(params: { shareId: string; title: string; media: { url: string; token: string } }) => { started: true; target: "window" | "pane" } | { started: false; reason: "cancelled" | "busy" | "transport_unavailable" | "unsupported" | "capture_failed" | "publish_failed" }
+```
+
+### `screenShare.stop`
+
+Stops this plugin's share; `screen.share.ended` follows with `stopped_by_plugin`.
+
+```ts
+(params: { shareId: string }) => { stopped: boolean }
+```
+
+### `screenShare.view`
+
+Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`.
+
+```ts
+(params: { shareId: string; title: string; sharerName?: string; media: { url: string; token: string } }) => { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }
+```
+
 ## Events
 
-A worker receives the events its manifest lists in `contributes.events` through `orca.events.on(event, handler)`, which returns `{ dispose() }`. Each needs `main`, the `trusted-worker` profile and its domain's capability (`workspace:read`, `agent:read` or `session:read`). `orca plugin types` writes the payloads as `PluginEvents` in `orca/host`.
+A worker receives the events its manifest lists in `contributes.events` through `orca.events.on(event, handler)`, which returns `{ dispose() }`. Each needs `main`, the `trusted-worker` profile and its domain's capability (`workspace:read`, `agent:read`, `session:read`, `screen:share` or `screen:view`; the screen events reach only the plugin whose share or viewer they describe). `orca plugin types` writes the payloads as `PluginEvents` in `orca/host`.
 
 | Event | Payload | Summary |
 | --- | --- | --- |
@@ -339,6 +375,9 @@ A worker receives the events its manifest lists in `contributes.events` through 
 | `agent.status.changed` | `{ workspaceId: string \| null; paneKey: string; terminalId?: string; title?: string; state: "working" \| "blocked" \| "waiting" \| "done"; receivedAt: number; mainAgent?: { state: "working" \| "blocked" \| "waiting" \| "done"; outcome?: "success" \| "failure" \| "cancellation" \| "superseded" \| "interruption" \| "unconfirmed"; stateStartedAt: number } }` | An agent in a terminal pane changed status; `workspaceId` is null when Orca cannot tie the pane to a workspace, and `terminalId` names its terminal when Orca lists it. |
 | `workspace.changed` | `{ context: { branch: string; displayName: string; terminals: { id: string; title?: string }[] } \| null }` | The focused workspace changed, or its terminals were opened, closed or renamed; `context` is what `workspace.readContext` now answers. Each new subscriber first gets the current context. |
 | `agent.session.changed` | `{ sessionId: string; cursor: { epoch: string; sequence: number } }` | An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to. |
+| `screen.share.state` | `{ shareId: string; state: "live" \| "reconnecting"; target: "window" \| "pane" }` | This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it. |
+| `screen.share.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" }` | This plugin's share stopped, and why. Only the plugin that started it hears it. |
+| `screen.view.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" }` | Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it. |
 
 ## Hooks
 

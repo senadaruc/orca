@@ -6,7 +6,7 @@ Host API 1.5 (`"pluginApi": 1`). Call `host.call(method, params, { signal })`; a
 
 ## Methods per surface
 
-- Worker (`trusted-worker`, `main`): `orca` passed to `activate(orca)`: `workspace.readContext`, `terminal.sendText`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `agents.list`, `statusBar.update`, `appearance.read`, `appearance.apply`, `workspace.list`, `workspace.open`, `terminal.create`, `terminal.read`, `agent.launch`, `editor.open`, `commands.run`, `workspace.runGitSteps`, `sessions.list`, `sessions.read`, `sessions.send`, `sessions.exportBundle`, `sessions.transferDirectory`, `sessions.importAndOpen`
+- Worker (`trusted-worker`, `main`): `orca` passed to `activate(orca)`: `workspace.readContext`, `terminal.sendText`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `agents.list`, `statusBar.update`, `appearance.read`, `appearance.apply`, `workspace.list`, `workspace.open`, `terminal.create`, `terminal.read`, `agent.launch`, `editor.open`, `commands.run`, `workspace.runGitSteps`, `sessions.list`, `sessions.read`, `sessions.send`, `sessions.exportBundle`, `sessions.transferDirectory`, `sessions.importAndOpen`, `screenShare.isSupported`, `screenShare.start`, `screenShare.stop`, `screenShare.view`
 - Panel: global `orca` in an HTML panel; `host` imported from `orca` in a components panel: `workspace.readContext`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `shell.openExternal`, `files.saveAs`, `plugin.request`, `agents.list`, `events.subscribe`
 - Custom editor: global `orca` in the editor frame: `workspace.readContext`, `notifications.show`, `storage.get`, `storage.set`, `storage.delete`, `storage.keys`, `secrets.get`, `secrets.set`, `secrets.delete`, `secrets.protection`, `settings.get`, `settings.set`, `shell.openExternal`, `files.saveAs`, `plugin.request`, `agents.list`, `events.subscribe`
 
@@ -104,7 +104,7 @@ HTML panels and custom editors get these CSS variables from Orca's active theme,
 - `agents.list` (capability `agent:read`; worker, panel, editor; since 1.2): The agents in the focused workspace: their terminal, title, agent kind and status. `agent.status.changed` reports each change after.
   `(params?: {}) => { agents: { terminalId: string | null; title: string | null; agent: string | null; state: "working" | "blocked" | "waiting" | "done"; stateStartedAt: number }[] }`
 - `events.subscribe` (no capability; panel, editor; since 1.2): Delivers a workspace or agent event to this panel as `orca.on(event)`; needs the event's read capability. The frame APIs call it for you.
-  `(params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" }) => { ok: true }`
+  `(params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended" }) => { ok: true }`
 - `statusBar.update` (no capability; worker; since 1.2): Changes one of the plugin's `contributes.statusBarItems` (named by `id`): fields given replace their current value, `visible: false` hides it. Desktop app only; lasts until Orca restarts, and is hidden while the plugin is disabled. A plugin with `main` and status bar items has its worker started when it is enabled and kept running while it stays enabled, so a worker can poll and update its items without an event or a hook.
   `(params: { id: string; text?: string; icon?: "activity" | "bar-chart-3" | "bell" | "blocks" | "book" | "bot" | "bug" | "calendar" | "cloud" | "code" | "database" | "file-text" | "flag" | "folder" | "gauge" | "globe" | "hammer" | "layers" | "lightbulb" | "package" | "plug" | "puzzle" | "rocket" | "star" | "terminal" | "wrench" | "zap" | "add" | "remove" | "delete" | "edit" | "refresh" | "search" | "settings" | "check" | "close" | "info" | "warning" | "error" | "open-external" | "copy" | "download" | "upload" | "play" | "pause" | "stop" | "more" | "expand" | "collapse" | "next" | "filter" | "branch" | "file" | "agent" | "link"; tone?: "neutral" | "accent" | "success" | "warning" | "danger"; tooltip?: string; visible?: boolean }) => { ok: true }`
 - `appearance.read` (capability `appearance:write`; worker; since 1.4): Reads the current desktop appearance revision for a conditional update.
@@ -139,6 +139,14 @@ HTML panels and custom editors get these CSS variables from Orca's active theme,
   `(params?: {}) => { path: string }`
 - `sessions.importAndOpen` (capability `session:write`; worker; since 1.5): Opens a handed-over chat in a workspace: resumes an exported Claude transcript under a new id with its paths moved to the workspace, written under the Claude account home of the host that owns it (this machine or a paired Orca server), or starts a fresh chat, and leaves the brief unsent in its composer.
   `(params: { workspaceId: string; transcriptPath?: string; sourceCwd?: string; sourceSessionId?: string; brief: string; title?: string; agent?: string }) => { sessionId: string; resumed: boolean; draftPlaced: boolean; brief?: string }`
+- `screenShare.isSupported` (no capability; worker; since 1.5): Whether this Orca can share its window or one pane, and whether a media transport is installed.
+  `(params?: {}) => { supported: boolean; targets: ("window" | "pane")[]; transport: boolean }`
+- `screenShare.start` (capability `screen:share`; worker; since 1.5): Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops.
+  `(params: { shareId: string; title: string; media: { url: string; token: string } }) => { started: true; target: "window" | "pane" } | { started: false; reason: "cancelled" | "busy" | "transport_unavailable" | "unsupported" | "capture_failed" | "publish_failed" }`
+- `screenShare.stop` (capability `screen:share`; worker; since 1.5): Stops this plugin's share; `screen.share.ended` follows with `stopped_by_plugin`.
+  `(params: { shareId: string }) => { stopped: boolean }`
+- `screenShare.view` (capability `screen:view`; worker; since 1.5): Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`.
+  `(params: { shareId: string; title: string; sharerName?: string; media: { url: string; token: string } }) => { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }`
 
 ## Hooks
 
@@ -177,6 +185,8 @@ List each in `contributes.hooks` (`{ "event", "onError"? }`; `main` and `trusted
 - `session:read` (since 1.4.254): Read your agent chats, local and SSH, including their messages, tool output and Claude transcripts, and get notified when they change
 - `session:write` (since 1.4.254): Send messages to your agent chats, local and SSH, and open chats handed over to you, resuming their Claude transcripts
 - `workspace:git` (since 1.4.254): Run git commands in your workspaces on the hosts they live on, local and SSH, including push and fetch with your git credentials
+- `screen:share` (since 1.4.254): Ask you to share this Orca window or one pane with the plugin's media server; Orca shows its own picker every time and a sharing indicator you can stop
+- `screen:view` (since 1.4.254): Open Orca's viewer window on a screen shared through the plugin's media server
 
 ## Errors
 

@@ -217,6 +217,7 @@
   --orca-security-ring: #a1a1a1;
   --orca-security-floating-surface: rgba(255, 255, 255, 0.82);
   --orca-security-dialog-surface: rgba(255, 255, 255, 0.96);
+  --orca-security-destructive: #e40014;
   --background: #fff;
   --editor-surface: #ffffff;
   --foreground: #0a0a0a;
@@ -344,6 +345,7 @@
   --orca-security-ring: #737373;
   --orca-security-floating-surface: rgba(0, 0, 0, 0.72);
   --orca-security-dialog-surface: rgba(23, 23, 23, 0.96);
+  --orca-security-destructive: #ff6568;
   --background: #0a0a0a;
   --editor-surface: #1e1e1e;
   --foreground: #f0f0f0;
@@ -541,6 +543,8 @@
   /* A plugin theme copies its --popover into these, so trust dialogs would paint on it. */
   --floating-surface: var(--orca-security-floating-surface);
   --dialog-surface: var(--orca-security-dialog-surface);
+  /* A theme must not hide the sharing indicator's dot or a trust dialog's destructive action. */
+  --destructive: var(--orca-security-destructive);
 }
 
 .linear-priority-bars {

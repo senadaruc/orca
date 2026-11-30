@@ -138,7 +138,7 @@ declare module 'orca/host' {
     }
     /** Delivers a workspace or agent event to this panel as `orca.on(event)`; needs the event's read capability. The frame APIs call it for you. Since host API 1.2. */
     "events.subscribe": {
-      params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" }
+      params: { event: "workspace.created" | "workspace.removed" | "agent.status.changed" | "workspace.changed" | "agent.session.changed" | "screen.share.state" | "screen.share.ended" | "screen.view.ended" }
       result: { ok: true }
       surfaces: "panel" | "editor"
     }
@@ -244,6 +244,30 @@ declare module 'orca/host' {
       result: { sessionId: string; resumed: boolean; draftPlaced: boolean; brief?: string }
       surfaces: "worker"
     }
+    /** Whether this Orca can share its window or one pane, and whether a media transport is installed. Since host API 1.5. */
+    "screenShare.isSupported": {
+      params: Record<string, never> | undefined
+      result: { supported: boolean; targets: ("window" | "pane")[]; transport: boolean }
+      surfaces: "worker"
+    }
+    /** Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Resolves once they decide. One share at a time; `screen.share.ended` says when it stops. Since host API 1.5. */
+    "screenShare.start": {
+      params: { shareId: string; title: string; media: { url: string; token: string } }
+      result: { started: true; target: "window" | "pane" } | { started: false; reason: "cancelled" | "busy" | "transport_unavailable" | "unsupported" | "capture_failed" | "publish_failed" }
+      surfaces: "worker"
+    }
+    /** Stops this plugin's share; `screen.share.ended` follows with `stopped_by_plugin`. Since host API 1.5. */
+    "screenShare.stop": {
+      params: { shareId: string }
+      result: { stopped: boolean }
+      surfaces: "worker"
+    }
+    /** Opens Orca's viewer window on a share; closing it stops viewing and fires `screen.view.ended`. Since host API 1.5. */
+    "screenShare.view": {
+      params: { shareId: string; title: string; sharerName?: string; media: { url: string; token: string } }
+      result: { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }
+      surfaces: "worker"
+    }
   }
   export type HostMethodName = keyof HostMethods
   /** Methods a surface may call; any other gets `not_permitted`. */
@@ -274,6 +298,12 @@ declare module 'orca/host' {
     "workspace.changed": { context: { branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null }
     /** An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to. */
     "agent.session.changed": { sessionId: string; cursor: { epoch: string; sequence: number } }
+    /** This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it. */
+    "screen.share.state": { shareId: string; state: "live" | "reconnecting"; target: "window" | "pane" }
+    /** This plugin's share stopped, and why. Only the plugin that started it hears it. */
+    "screen.share.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }
+    /** Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it. */
+    "screen.view.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }
   }
   export type PluginEventName = keyof PluginEvents
 

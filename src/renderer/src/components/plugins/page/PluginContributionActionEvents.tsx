@@ -39,6 +39,21 @@ function eventTitle(event: PluginEventName): string {
         'auto.components.settings.PluginContributionActionEvents.agentSessionChanged',
         'When an agent chat changes'
       )
+    case 'screen.share.state':
+      return translate(
+        'auto.components.settings.PluginContributionActionEvents.screenShareState',
+        'When its screen share goes live or reconnects'
+      )
+    case 'screen.share.ended':
+      return translate(
+        'auto.components.settings.PluginContributionActionEvents.screenShareEnded',
+        'When its screen share stops'
+      )
+    case 'screen.view.ended':
+      return translate(
+        'auto.components.settings.PluginContributionActionEvents.screenViewEnded',
+        'When the screen share viewer it opened stops'
+      )
   }
 }
 

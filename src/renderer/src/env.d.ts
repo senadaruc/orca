@@ -7,6 +7,7 @@ import type { MonacoE2EProbe } from './components/editor/monaco-e2e-probe'
 import type { TerminalWorktreeParkingDebugVerdict } from './components/terminal-pane/parking/instrumentation/terminal-parking-e2e-overrides'
 import type { TerminalPtyPreSpawnE2EBarrier } from './components/terminal-pane/terminal-pty-pre-spawn-e2e-barrier'
 import type { LocalLayoutStreamE2EEnd } from './runtime/local-layout-stream-e2e-end'
+import type { ScreenShareViewerBridge } from '../../preload/screen-share-viewer-bridge-api'
 
 declare module 'monaco-editor/esm/vs/basic-languages/python/python.js' {
   export const conf: languages.LanguageConfiguration
@@ -150,6 +151,8 @@ declare global {
     __endLocalLayoutStreamE2E?: LocalLayoutStreamE2EEnd
     /** E2E builds only: whether a paired server's layout frames, not the mirror, draw the workspace. */
     __isFrameDrawnServerWorkspaceE2E?: (environmentId: string, worktreeId: string) => boolean
+    /** The screen share viewer window's whole bridge; absent in every other window. */
+    screenShareViewer?: ScreenShareViewerBridge
     /** Chromium Local Font Access; not yet in TypeScript's DOM lib. */
     queryLocalFonts?: () => Promise<{ family: string }[]>
   }

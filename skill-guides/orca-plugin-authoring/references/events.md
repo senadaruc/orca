@@ -16,6 +16,12 @@ List each in `contributes.events` (`{ "on": "<event>" }`), with `main`, the `tru
   `{ context: { branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null }`
 - `agent.session.changed` (capability `session:read`; since 1.4.254): An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to.
   `{ sessionId: string; cursor: { epoch: string; sequence: number } }`
+- `screen.share.state` (capability `screen:share`; since 1.4.254): This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it.
+  `{ shareId: string; state: "live" | "reconnecting"; target: "window" | "pane" }`
+- `screen.share.ended` (capability `screen:share`; since 1.4.254): This plugin's share stopped, and why. Only the plugin that started it hears it.
+  `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }`
+- `screen.view.ended` (capability `screen:view`; since 1.4.254): Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it.
+  `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }`
 
 ## Frame events (`orca.on(event, handler)` in HTML panels and custom editors)
 

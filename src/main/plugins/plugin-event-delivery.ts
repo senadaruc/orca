@@ -32,6 +32,17 @@ export type PluginEventDeliveryContext = {
   logWarning: (pluginKey: string) => (line: string) => void
 }
 
+/** The delivery context narrowed to one plugin, for events about that plugin's own work. */
+export function pluginEventDeliveryFor(
+  context: PluginEventDeliveryContext,
+  pluginKey: string
+): PluginEventDeliveryContext {
+  return {
+    ...context,
+    plugins: () => context.plugins().filter((plugin) => plugin.pluginKey === pluginKey)
+  }
+}
+
 /** Why a plugin does not receive an event; the dev emit command reports it instead of skipping. */
 export type PluginEventSkipReason =
   | 'invalid'

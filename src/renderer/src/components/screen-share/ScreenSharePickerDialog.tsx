@@ -23,12 +23,21 @@ import {
   listScreenSharePanes,
   type ScreenSharePaneOption
 } from '@/lib/screen-share/screen-share-pane-targets'
-import { ScreenShareTargetNameLabel } from './ScreenShareTargetNameLabel'
+import { toast } from 'sonner'
+import { ScreenShareAttributedText, ScreenShareTargetNameLabel } from './ScreenShareTargetNameLabel'
 import {
   closeScreenSharePicker,
   startScreenShare,
-  useScreenShareSessionStore
+  useScreenShareSessionStore,
+  type ScreenSharePluginRequestView
 } from '@/lib/screen-share/screen-share-session'
+import {
+  cancelPluginScreenShareRequest,
+  ScreenSharePublishError,
+  startPluginScreenShare
+} from '@/lib/screen-share/plugin-screen-share-requests'
+import type { ScreenShareTarget } from '../../../../shared/screen-share/screen-share-capture-types'
+import type { ScreenShareTargetName } from '@/lib/screen-share/screen-share-pane-targets'
 
 type Choice = 'window' | 'pane'
 
@@ -54,7 +63,39 @@ function describeStartError(error: unknown): string {
   return translate('screenShare.picker.error.failed', 'Sharing did not start. Try again.')
 }
 
+function dismissPicker(request: ScreenSharePluginRequestView | null): void {
+  if (request) {
+    cancelPluginScreenShareRequest(request.requestId)
+  }
+  closeScreenSharePicker()
+}
+
+/** Who asked and where the share goes, both as the plugin's own words. */
+function PluginRequestRows({
+  request
+}: {
+  request: ScreenSharePluginRequestView
+}): React.JSX.Element {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
+      <dt className="text-muted-foreground">
+        {translate('screenShare.picker.requestedBy', 'Requested by')}
+      </dt>
+      <dd className="flex min-w-0">
+        <ScreenShareAttributedText text={request.pluginName} />
+      </dd>
+      <dt className="text-muted-foreground">
+        {translate('screenShare.picker.destination', 'Shared to')}
+      </dt>
+      <dd className="flex min-w-0">
+        <ScreenShareAttributedText text={request.title} />
+      </dd>
+    </dl>
+  )
+}
+
 function ScreenSharePickerDialogBody(): React.JSX.Element {
+  const pluginRequest = useScreenShareSessionStore((state) => state.pluginRequest)
   const [panes, setPanes] = useState<ScreenSharePaneOption[]>([])
   const [choice, setChoice] = useState<Choice>('window')
   const [paneId, setPaneId] = useState('')
@@ -72,6 +113,12 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
     return () => cancelAnimationFrame(frame)
   }, [])
 
+  async function begin(target: ScreenShareTarget, name: ScreenShareTargetName): Promise<void> {
+    await (pluginRequest
+      ? startPluginScreenShare(pluginRequest.requestId, target, name)
+      : startScreenShare(target, name))
+  }
+
   async function start(): Promise<void> {
     setStarting(true)
     setError(null)
@@ -81,9 +128,9 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
         if (!pane) {
           return
         }
-        await startScreenShare({ target: 'pane', paneId: pane.paneId }, pane.name)
+        await begin({ target: 'pane', paneId: pane.paneId }, pane.name)
       } else {
-        await startScreenShare(
+        await begin(
           { target: 'window' },
           { kind: translate('screenShare.label.window', 'this window'), title: null }
         )
@@ -91,6 +138,17 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
       closeScreenSharePicker()
     } catch (startError) {
       console.warn('[screen-share] Capture did not start:', startError)
+      if (startError instanceof ScreenSharePublishError) {
+        // The plugin was answered; the picker has nothing left to decide.
+        closeScreenSharePicker()
+        toast.error(
+          translate(
+            'screenShare.picker.error.publish',
+            'The share could not reach its destination.'
+          )
+        )
+        return
+      }
       setError(describeStartError(startError))
     } finally {
       setStarting(false)
@@ -98,7 +156,7 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !starting && closeScreenSharePicker()}>
+    <Dialog open onOpenChange={(open) => !open && !starting && dismissPicker(pluginRequest)}>
       <DialogContent surface="security" className="sm:max-w-md" data-screen-share-picker="">
         <DialogHeader>
           <DialogTitle>{translate('screenShare.picker.title', 'Share your screen')}</DialogTitle>
@@ -106,6 +164,7 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
             {translate('screenShare.picker.description', 'Choose what others will see.')}
           </DialogDescription>
         </DialogHeader>
+        {pluginRequest ? <PluginRequestRows request={pluginRequest} /> : null}
         <RadioGroup
           value={choice}
           onValueChange={(value) => {
@@ -174,7 +233,7 @@ function ScreenSharePickerDialogBody(): React.JSX.Element {
             variant="ghost"
             size="sm"
             disabled={starting}
-            onClick={closeScreenSharePicker}
+            onClick={() => dismissPicker(pluginRequest)}
           >
             {translate('screenShare.picker.cancel', 'Cancel')}
           </Button>

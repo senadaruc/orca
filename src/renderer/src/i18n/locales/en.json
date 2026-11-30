@@ -12541,7 +12541,9 @@
             "agentLaunch": "Start agents in your workspaces, including SSH",
             "sessionRead": "Read your agent chats, their tool output and transcripts, including SSH",
             "sessionWrite": "Send messages to your agent chats and open chats handed to you, including SSH",
-            "workspaceGit": "Run git commands in your workspaces on their hosts, including SSH, and push and fetch with your git credentials"
+            "workspaceGit": "Run git commands in your workspaces on their hosts, including SSH, and push and fetch with your git credentials",
+            "screenShare": "Ask you to share this Orca window or one pane; Orca shows its own picker every time",
+            "screenView": "Open Orca's viewer window on a shared screen"
           },
           "decisionFailed": "Could not save the permission decision. Try again.",
           "fullAccessWarning": "Full access: runs as a normal program and can read your files, use the network, run other programs and control Orca, including your terminals and agents.",
@@ -13954,7 +13956,10 @@
           "agentStatusChanged": "When an agent’s status changes",
           "detail": "Background code runs",
           "workspaceChanged": "When you switch workspace or its terminals change",
-          "agentSessionChanged": "When an agent chat changes"
+          "agentSessionChanged": "When an agent chat changes",
+          "screenShareState": "When its screen share goes live or reconnects",
+          "screenShareEnded": "When its screen share stops",
+          "screenViewEnded": "When the screen share viewer it opened stops"
         },
         "pluginInstallAction": {
           "installed": "{{value0}} installed",
@@ -23891,7 +23896,8 @@
       "repoIconImages": "Repo icon images",
       "audio": "Audio",
       "importGhosttyConfig": "Import Ghostty Config",
-      "importKittyConfig": "Import Kitty Config"
+      "importKittyConfig": "Import Kitty Config",
+      "screenShareViewerTitle": "Orca Screen Share"
     }
   },
   "taskProviders": {
@@ -24482,7 +24488,8 @@
     },
     "pill": {
       "sharing": "Sharing",
-      "stop": "Stop"
+      "stop": "Stop",
+      "to": "to"
     },
     "preview": {
       "title": "Local preview (dev)",
@@ -24493,7 +24500,8 @@
         "unsupported": "Sharing needs the desktop app.",
         "paneMissing": "That pane is no longer on screen.",
         "paneNotIsolated": "Orca could not limit sharing to that pane, so nothing is shared.",
-        "failed": "Sharing did not start. Try again."
+        "failed": "Sharing did not start. Try again.",
+        "publish": "The share could not reach its destination."
       },
       "window": "This Orca window",
       "title": "Share your screen",
@@ -24505,7 +24513,9 @@
       "comingLater": "Coming later",
       "warning": "Viewers see everything you share, secrets on screen included.",
       "cancel": "Cancel",
-      "start": "Start sharing"
+      "start": "Start sharing",
+      "requestedBy": "Requested by",
+      "destination": "Shared to"
     },
     "label": {
       "window": "this window"
@@ -24519,6 +24529,15 @@
         "editor": "Editor"
       },
       "pluginPanel": "Plugin panel"
+    },
+    "viewer": {
+      "connecting": "Connecting…",
+      "live": "Live",
+      "reconnecting": "Reconnecting…",
+      "ended": "The share has ended.",
+      "sharedBy": "Shared by",
+      "via": "via",
+      "close": "Close"
     }
   }
 }

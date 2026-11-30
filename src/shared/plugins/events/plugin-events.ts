@@ -8,6 +8,11 @@ import {
   pluginWorkspaceContextSchema
 } from '../workers/plugin-host-api'
 import { pluginSessionCursorSchema } from '../workers/plugin-host-api-session-methods'
+import {
+  PLUGIN_SCREEN_SHARE_END_REASONS,
+  PLUGIN_SCREEN_SHARE_TARGETS,
+  pluginScreenShareIdSchema
+} from '../workers/plugin-host-api-screen-share-methods'
 import { AGENT_SESSION_ID_MAX_LENGTH } from '../../agent-session/agent-session-wire'
 
 /**
@@ -82,12 +87,27 @@ export const agentSessionChangedPayloadSchema = z.object({
   cursor: pluginSessionCursorSchema
 })
 
+export const screenShareStatePayloadSchema = z.object({
+  shareId: pluginScreenShareIdSchema,
+  /** `live`: frames go out; `reconnecting`: the transport lost its connection and is retrying. */
+  state: z.enum(['live', 'reconnecting']),
+  target: z.enum(PLUGIN_SCREEN_SHARE_TARGETS)
+})
+
+export const screenShareEndedPayloadSchema = z.object({
+  shareId: pluginScreenShareIdSchema,
+  reason: z.enum(PLUGIN_SCREEN_SHARE_END_REASONS)
+})
+
 export const PLUGIN_EVENT_PAYLOAD_SCHEMAS = {
   'workspace.created': workspaceCreatedPayloadSchema,
   'workspace.removed': workspaceRemovedPayloadSchema,
   'agent.status.changed': agentStatusChangedPayloadSchema,
   'workspace.changed': workspaceChangedPayloadSchema,
-  'agent.session.changed': agentSessionChangedPayloadSchema
+  'agent.session.changed': agentSessionChangedPayloadSchema,
+  'screen.share.state': screenShareStatePayloadSchema,
+  'screen.share.ended': screenShareEndedPayloadSchema,
+  'screen.view.ended': screenShareEndedPayloadSchema
 } satisfies Record<PluginEventName, z.ZodType>
 
 /** One line per event for the generated reference and author typings. */
@@ -99,7 +119,13 @@ export const PLUGIN_EVENT_SUMMARIES: Record<PluginEventName, string> = {
   'workspace.changed':
     'The focused workspace changed, or its terminals were opened, closed or renamed; `context` is what `workspace.readContext` now answers. Each new subscriber first gets the current context.',
   'agent.session.changed':
-    "An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to."
+    "An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to.",
+  'screen.share.state':
+    "This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it.",
+  'screen.share.ended':
+    "This plugin's share stopped, and why. Only the plugin that started it hears it.",
+  'screen.view.ended':
+    "Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it."
 }
 
 export type PluginEventPayload<E extends PluginEventName> = z.infer<

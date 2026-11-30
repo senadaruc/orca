@@ -37,6 +37,7 @@ import {
 import { PluginHostCallError } from './plugin-host-call-scope'
 import type { PluginPairedServers } from './plugin-host-server-routing'
 import { PLUGIN_WORKSPACE_GIT_HANDLERS } from './plugin-host-workspace-git-bindings'
+import { PLUGIN_SCREEN_SHARE_HANDLERS } from './plugin-host-screen-share-bindings'
 
 export type { PluginHostCallScope } from './plugin-host-call-scope'
 
@@ -244,7 +245,8 @@ const HANDLERS: Record<PluginHostMethodName, BoundPluginHostMethod> = {
   ...PLUGIN_WORKSPACE_GIT_HANDLERS,
   ...PLUGIN_SESSION_METHOD_HANDLERS,
   ...PLUGIN_SESSION_SEND_HANDLERS,
-  ...PLUGIN_SESSION_TRANSFER_HANDLERS
+  ...PLUGIN_SESSION_TRANSFER_HANDLERS,
+  ...PLUGIN_SCREEN_SHARE_HANDLERS
 }
 
 function requireDesktop(services: PluginHostServices): PluginDesktopFrameServices {

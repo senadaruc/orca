@@ -208,9 +208,9 @@
         },
         "events": {
           "default": [],
-          "description": "Events delivered to the plugin worker. At most 5.",
+          "description": "Events delivered to the plugin worker. At most 8.",
           "x-orca-since": "1.4.160",
-          "maxItems": 5,
+          "maxItems": 8,
           "type": "array",
           "items": {
             "$ref": "#/$defs/EventContribution"
@@ -737,7 +737,10 @@
             "workspace.removed",
             "agent.status.changed",
             "workspace.changed",
-            "agent.session.changed"
+            "agent.session.changed",
+            "screen.share.state",
+            "screen.share.ended",
+            "screen.view.ended"
           ],
           "description": "Event delivered to the plugin worker.",
           "x-orca-since": "1.4.160",
@@ -746,7 +749,10 @@
             "workspace.removed": "1.4.245",
             "agent.status.changed": "1.4.160",
             "workspace.changed": "1.4.246",
-            "agent.session.changed": "1.4.254"
+            "agent.session.changed": "1.4.254",
+            "screen.share.state": "1.4.254",
+            "screen.share.ended": "1.4.254",
+            "screen.view.ended": "1.4.254"
           }
         }
       },
@@ -754,7 +760,7 @@
         "on"
       ],
       "additionalProperties": false,
-      "description": "An event subscription. Requires `main`, the `trusted-worker` execution profile and the capability of the event's domain: `workspace:read` for workspace events, `agent:read` for agent status, `session:read` for agent chats."
+      "description": "An event subscription. Requires `main`, the `trusted-worker` execution profile and the capability of the event's domain: `workspace:read` for workspace events, `agent:read` for agent status, `session:read` for agent chats, `screen:share` or `screen:view` for the plugin's own screen shares."
     },
     "HookContribution": {
       "type": "object",
@@ -1575,7 +1581,9 @@
             "appearance:write",
             "session:read",
             "session:write",
-            "workspace:git"
+            "workspace:git",
+            "screen:share",
+            "screen:view"
           ],
           "description": "Capability granted on user consent.",
           "x-orca-since": "1.4.160",
@@ -1593,7 +1601,9 @@
             "appearance:write": "1.4.249",
             "session:read": "1.4.254",
             "session:write": "1.4.254",
-            "workspace:git": "1.4.254"
+            "workspace:git": "1.4.254",
+            "screen:share": "1.4.254",
+            "screen:view": "1.4.254"
           }
         }
       },

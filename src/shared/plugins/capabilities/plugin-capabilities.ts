@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { PLUGIN_ENUM_SINCE_KEY } from '../manifest/plugin-engine-floor-keys'
 import { PLUGIN_APPEARANCE_SINCE } from '../workers/plugin-host-api-appearance'
 import { PLUGIN_SESSIONS_SINCE } from '../workers/plugin-host-api-session-methods'
+import { PLUGIN_SCREEN_SHARE_SINCE } from '../workers/plugin-host-api-screen-share-methods'
 import {
   pluginFieldDoc,
   PLUGIN_HOST_ACTIONS_SINCE,
@@ -26,7 +27,9 @@ export const PLUGIN_CAPABILITY_KINDS = [
   'appearance:write',
   'session:read',
   'session:write',
-  'workspace:git'
+  'workspace:git',
+  'screen:share',
+  'screen:view'
 ] as const
 
 export type PluginCapabilityKind = (typeof PLUGIN_CAPABILITY_KINDS)[number]
@@ -46,7 +49,9 @@ export const PLUGIN_CAPABILITY_SINCE: Record<PluginCapabilityKind, string> = {
   'appearance:write': PLUGIN_APPEARANCE_SINCE,
   'session:read': PLUGIN_SESSIONS_SINCE,
   'session:write': PLUGIN_SESSIONS_SINCE,
-  'workspace:git': PLUGIN_SESSIONS_SINCE
+  'workspace:git': PLUGIN_SESSIONS_SINCE,
+  'screen:share': PLUGIN_SCREEN_SHARE_SINCE,
+  'screen:view': PLUGIN_SCREEN_SHARE_SINCE
 }
 
 /** Format 1 capability names and what each now grants. `events:subscribe` split by event domain. */
@@ -90,7 +95,10 @@ export const PLUGIN_CAPABILITY_DESCRIPTIONS: Record<PluginCapabilityKind, string
   'session:write':
     'Send messages to your agent chats, local and SSH, and open chats handed over to you, resuming their Claude transcripts',
   'workspace:git':
-    'Run git commands in your workspaces on the hosts they live on, local and SSH, including push and fetch with your git credentials'
+    'Run git commands in your workspaces on the hosts they live on, local and SSH, including push and fetch with your git credentials',
+  'screen:share':
+    "Ask you to share this Orca window or one pane with the plugin's media server; Orca shows its own picker every time and a sharing indicator you can stop",
+  'screen:view': "Open Orca's viewer window on a screen shared through the plugin's media server"
 }
 
 /** Canonicalize order, duplicates and field order so equivalent grants preserve consent across manifest formatting changes. */

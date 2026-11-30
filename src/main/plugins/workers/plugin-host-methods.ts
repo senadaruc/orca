@@ -157,6 +157,11 @@ function summarizeParams(method: string, params: unknown): string {
       })
       return `workspace=${String(record.workspaceId)} steps=${names.join(',')} tempIndex=${record.tempIndex === true}`
     }
+    // The share id only: the media URL and token never reach the audit log.
+    case 'screenShare.start':
+    case 'screenShare.stop':
+    case 'screenShare.view':
+      return `share=${String(record.shareId)}`
     case 'storage.set':
     case 'storage.delete':
     case 'secrets.set':

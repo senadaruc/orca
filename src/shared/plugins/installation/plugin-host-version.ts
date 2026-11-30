@@ -15,6 +15,7 @@ import { PLUGIN_COMMAND_REPLACES_SINCE } from '../contributions/plugin-command-c
 import { PLUGIN_APPEARANCE_SINCE } from '../workers/plugin-host-api-appearance'
 import { PLUGIN_MENUS_SINCE } from '../contributions/plugin-menu-contribution'
 import { PLUGIN_SESSIONS_SINCE } from '../workers/plugin-host-api-session-methods'
+import { PLUGIN_SCREEN_SHARE_SINCE } from '../workers/plugin-host-api-screen-share-methods'
 
 /** The newest "since" this build's schemas cite: everything up to it is readable here. */
 export const PLUGIN_SCHEMA_NEWEST_SINCE = [
@@ -32,7 +33,8 @@ export const PLUGIN_SCHEMA_NEWEST_SINCE = [
   PLUGIN_COMMAND_REPLACES_SINCE,
   PLUGIN_APPEARANCE_SINCE,
   PLUGIN_MENUS_SINCE,
-  PLUGIN_SESSIONS_SINCE
+  PLUGIN_SESSIONS_SINCE,
+  PLUGIN_SCREEN_SHARE_SINCE
 ].reduce((newest, version) => (satisfiesOrcaEngineRange(version, `>=${newest}`) ? version : newest))
 
 /**

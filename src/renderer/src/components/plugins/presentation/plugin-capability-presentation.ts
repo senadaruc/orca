@@ -59,6 +59,16 @@ export function pluginCapabilityDescription(kind: string, fallback: string): str
         'auto.components.settings.PluginConsentDialog.capability.workspaceGit',
         'Run git commands in your workspaces on their hosts, including SSH, and push and fetch with your git credentials'
       )
+    case 'screen:share':
+      return translate(
+        'auto.components.settings.PluginConsentDialog.capability.screenShare',
+        'Ask you to share this Orca window or one pane; Orca shows its own picker every time'
+      )
+    case 'screen:view':
+      return translate(
+        'auto.components.settings.PluginConsentDialog.capability.screenView',
+        "Open Orca's viewer window on a shared screen"
+      )
     case 'notifications:show':
       return translate(
         'auto.components.settings.PluginConsentDialog.capability.notificationsShow',

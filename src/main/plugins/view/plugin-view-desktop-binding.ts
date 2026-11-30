@@ -10,6 +10,8 @@ import { createPluginViewDesktop } from './plugin-view-desktop'
 import { isPluginShotWindowShown } from './plugin-shot-policy'
 import { setPluginHostRendererRequest } from './plugin-host-renderer-actions'
 import { requestPluginViewFromRenderer } from './plugin-view-renderer-relay'
+import { installPluginScreenShareBroker } from '../screen-share/plugin-screen-share-broker'
+import { deliverPluginEvent, pluginEventDeliveryFor } from '../plugin-event-delivery'
 
 const HOST_ACTION_TIMEOUT_MS = 10_000
 
@@ -26,6 +28,17 @@ export function bindPluginDesktopViews(
     setPluginHostRendererRequest(null)
     return
   }
+  installPluginScreenShareBroker({
+    getMainWindow,
+    // Only the plugin whose share it is hears about it.
+    emitToPlugin: (pluginKey, event, payload) =>
+      deliverPluginEvent({
+        event,
+        payload,
+        ...pluginEventDeliveryFor(service.eventDelivery, pluginKey)
+      }),
+    relayLoopbackSignals: !app.isPackaged
+  })
   // The one main window, so a worker's editor.open and commands.run always reach the same one.
   setPluginHostRendererRequest((body) => {
     const window = getMainWindow()

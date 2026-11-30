@@ -8,11 +8,25 @@ import type {
 import { startScreenShareCapture } from './screen-share-capture'
 import { screenShareTargetLabel, type ScreenShareTargetName } from './screen-share-pane-targets'
 
+/** A plugin's request the picker is answering; plugin-controlled strings are shown as data. */
+export type ScreenSharePluginRequestView = {
+  requestId: string
+  shareId: string
+  pluginName: string
+  title: string
+}
+
+/** Where a plugin's share goes, for the pill. */
+export type ScreenShareDestination = { pluginName: string; title: string }
+
 type ScreenShareSessionState = {
   capture: ScreenShareCapture | null
   /** The shared target's name, split so the pill can attribute the content-set title. */
   targetName: ScreenShareTargetName | null
   pickerOpen: boolean
+  /** Set while the picker answers a plugin; its media token stays out of this store. */
+  pluginRequest: ScreenSharePluginRequestView | null
+  destination: ScreenShareDestination | null
   /** Why the last capture ended on its own, for a one-time notice; cleared when read. */
   lastEndReason: ScreenShareEndReason | null
 }
@@ -21,6 +35,8 @@ export const useScreenShareSessionStore = create<ScreenShareSessionState>()(() =
   capture: null,
   targetName: null,
   pickerOpen: false,
+  pluginRequest: null,
+  destination: null,
   lastEndReason: null
 }))
 
@@ -65,13 +81,14 @@ export function openScreenSharePicker(): void {
 }
 
 export function closeScreenSharePicker(): void {
-  useScreenShareSessionStore.setState({ pickerOpen: false })
+  useScreenShareSessionStore.setState({ pickerOpen: false, pluginRequest: null })
 }
 
 export async function startScreenShare(
   target: ScreenShareTarget,
-  name: ScreenShareTargetName
-): Promise<void> {
+  name: ScreenShareTargetName,
+  destination: ScreenShareDestination | null = null
+): Promise<ScreenShareCapture> {
   const capture = await startScreenShareCapture(target, screenShareTargetLabel(name))
   capture.onEnded((reason) => {
     detachAllSinks()
@@ -79,14 +96,21 @@ export async function startScreenShare(
       useScreenShareSessionStore.setState({
         capture: null,
         targetName: null,
+        destination: null,
         lastEndReason: reason === 'stopped' || reason === 'replaced' ? null : reason
       })
     }
   })
-  useScreenShareSessionStore.setState({ capture, targetName: name, lastEndReason: null })
+  useScreenShareSessionStore.setState({
+    capture,
+    targetName: name,
+    destination,
+    lastEndReason: null
+  })
   for (const sink of sinks) {
     attachSink(sink, capture)
   }
+  return capture
 }
 
 // A hot-replaced store would orphan the capture from its indicator; end it instead.

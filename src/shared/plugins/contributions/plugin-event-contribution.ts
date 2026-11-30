@@ -8,6 +8,7 @@ import {
 } from '../manifest/plugin-schema-field-docs'
 import type { PluginCapabilityKind } from '../capabilities/plugin-capabilities'
 import { PLUGIN_SESSIONS_SINCE } from '../workers/plugin-host-api-session-methods'
+import { PLUGIN_SCREEN_SHARE_SINCE } from '../workers/plugin-host-api-screen-share-methods'
 
 /** Domain events a plugin can subscribe to in v0. Closed set: server-side
  *  filtering means plugins only ever receive what they subscribed to. */
@@ -16,7 +17,10 @@ export const PLUGIN_EVENT_NAMES = [
   'workspace.removed',
   'agent.status.changed',
   'workspace.changed',
-  'agent.session.changed'
+  'agent.session.changed',
+  'screen.share.state',
+  'screen.share.ended',
+  'screen.view.ended'
 ] as const
 export const PLUGIN_EVENT_SUBSCRIPTION_LIMIT = PLUGIN_EVENT_NAMES.length
 
@@ -28,7 +32,10 @@ export const PLUGIN_EVENT_SINCE: Record<PluginEventName, string> = {
   'workspace.removed': PLUGIN_MANIFEST_V2_SINCE,
   'agent.status.changed': PLUGIN_SCHEMA_SINCE_V1,
   'workspace.changed': PLUGIN_PANEL_BRIDGE_SINCE,
-  'agent.session.changed': PLUGIN_SESSIONS_SINCE
+  'agent.session.changed': PLUGIN_SESSIONS_SINCE,
+  'screen.share.state': PLUGIN_SCREEN_SHARE_SINCE,
+  'screen.share.ended': PLUGIN_SCREEN_SHARE_SINCE,
+  'screen.view.ended': PLUGIN_SCREEN_SHARE_SINCE
 }
 
 /** Format 1 event names, rewritten on parse and still dispatched to handlers registered under them. */
@@ -43,7 +50,10 @@ export const PLUGIN_EVENT_CAPABILITY: Record<PluginEventName, PluginCapabilityKi
   'workspace.removed': 'workspace:read',
   'agent.status.changed': 'agent:read',
   'workspace.changed': 'workspace:read',
-  'agent.session.changed': 'session:read'
+  'agent.session.changed': 'session:read',
+  'screen.share.state': 'screen:share',
+  'screen.share.ended': 'screen:share',
+  'screen.view.ended': 'screen:view'
 }
 
 export const pluginEventContributionSchema = z
@@ -57,7 +67,7 @@ export const pluginEventContributionSchema = z
   .meta({
     id: 'EventContribution',
     description:
-      "An event subscription. Requires `main`, the `trusted-worker` execution profile and the capability of the event's domain: `workspace:read` for workspace events, `agent:read` for agent status, `session:read` for agent chats."
+      "An event subscription. Requires `main`, the `trusted-worker` execution profile and the capability of the event's domain: `workspace:read` for workspace events, `agent:read` for agent status, `session:read` for agent chats, `screen:share` or `screen:view` for the plugin's own screen shares."
   })
 
 export type PluginEventContribution = z.infer<typeof pluginEventContributionSchema>
