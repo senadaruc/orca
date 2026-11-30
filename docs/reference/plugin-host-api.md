@@ -376,8 +376,8 @@ A worker receives the events its manifest lists in `contributes.events` through 
 | `workspace.changed` | `{ context: { branch: string; displayName: string; terminals: { id: string; title?: string }[] } \| null }` | The focused workspace changed, or its terminals were opened, closed or renamed; `context` is what `workspace.readContext` now answers. Each new subscriber first gets the current context. |
 | `agent.session.changed` | `{ sessionId: string; cursor: { epoch: string; sequence: number } }` | An agent chat's journal changed; at most ten a second per chat, the last carrying the newest `cursor`. Call `sessions.read` with `direction: 'after'` and the cursor you last read to. |
 | `screen.share.state` | `{ shareId: string; state: "live" \| "reconnecting"; target: "window" \| "pane" }` | This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it. |
-| `screen.share.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" }` | This plugin's share stopped, and why. Only the plugin that started it hears it. |
-| `screen.view.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" }` | Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it. |
+| `screen.share.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" \| "plugin_stopped" }` | This plugin's share stopped, and why. Only the plugin that started it hears it. |
+| `screen.view.ended` | `{ shareId: string; reason: "stopped_by_user" \| "stopped_by_plugin" \| "pane_closed" \| "transport_ended" \| "window_closed" \| "replaced" \| "plugin_stopped" }` | Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it. |
 
 ## Hooks
 

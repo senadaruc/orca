@@ -42,7 +42,9 @@ export const PLUGIN_SCREEN_SHARE_END_REASONS = [
   /** Orca's window reloaded or closed. */
   'window_closed',
   /** Another share or viewer took its place. */
-  'replaced'
+  'replaced',
+  /** The plugin was disabled or removed, or its worker crashed. */
+  'plugin_stopped'
 ] as const
 
 export const pluginScreenShareIdSchema = z
@@ -62,9 +64,8 @@ const mediaSchema = z.strictObject({
     .refine(
       (value) => {
         try {
-          return (PLUGIN_SCREEN_SHARE_URL_PROTOCOLS as readonly string[]).includes(
-            new URL(value).protocol
-          )
+          const { protocol } = new URL(value)
+          return PLUGIN_SCREEN_SHARE_URL_PROTOCOLS.some((allowed) => allowed === protocol)
         } catch {
           return false
         }

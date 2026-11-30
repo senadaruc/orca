@@ -22,6 +22,20 @@ type FrameIdentity = { frameTreeNodeId: number; processId: number; routingId: nu
 
 type CaptureIntent = FrameIdentity & { expiresAt: number; consumed: boolean }
 
+const captureActivityListeners = new Set<(active: boolean) => void>()
+
+function notifyCaptureActivity(active: boolean): void {
+  for (const listener of captureActivityListeners) {
+    listener(active)
+  }
+}
+
+/** Fires when a granted capture starts and when the renderer reports it ended. */
+export function onScreenShareCaptureActivity(listener: (active: boolean) => void): () => void {
+  captureActivityListeners.add(listener)
+  return () => captureActivityListeners.delete(listener)
+}
+
 export type ScreenShareCaptureGrant = {
   /** Display capture asks for `media` with no media types; allow it only under a live intent. */
   allowsMediaPermission: (
@@ -84,8 +98,11 @@ export function installScreenShareCaptureGrant(
   }
   const endCapture = (): void => {
     intent = null
-    releaseThrottle?.()
-    releaseThrottle = null
+    if (releaseThrottle) {
+      releaseThrottle()
+      releaseThrottle = null
+      notifyCaptureActivity(false)
+    }
   }
   const isTrustedTopFrameSender = (event: IpcMainInvokeEvent): boolean =>
     !mainWindow.isDestroyed() &&
@@ -128,7 +145,10 @@ export function installScreenShareCaptureGrant(
       }
       pending.consumed = true
       // Why: a throttled hidden window stops producing frames, and so would the capture.
-      releaseThrottle ??= rendererPublicationThrottle.acquire(contents)
+      if (!releaseThrottle) {
+        releaseThrottle = rendererPublicationThrottle.acquire(contents)
+        notifyCaptureActivity(true)
+      }
       callback({ video: request.frame })
     },
     { useSystemPicker: false }

@@ -19,9 +19,9 @@ List each in `contributes.events` (`{ "on": "<event>" }`), with `main`, the `tru
 - `screen.share.state` (capability `screen:share`; since 1.4.254): This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it.
   `{ shareId: string; state: "live" | "reconnecting"; target: "window" | "pane" }`
 - `screen.share.ended` (capability `screen:share`; since 1.4.254): This plugin's share stopped, and why. Only the plugin that started it hears it.
-  `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }`
+  `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }`
 - `screen.view.ended` (capability `screen:view`; since 1.4.254): Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it.
-  `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }`
+  `{ shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }`
 
 ## Frame events (`orca.on(event, handler)` in HTML panels and custom editors)
 

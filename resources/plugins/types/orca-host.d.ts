@@ -301,9 +301,9 @@ declare module 'orca/host' {
     /** This plugin's share went live or is reconnecting, and what the person chose to share. Only the plugin that started it hears it. */
     "screen.share.state": { shareId: string; state: "live" | "reconnecting"; target: "window" | "pane" }
     /** This plugin's share stopped, and why. Only the plugin that started it hears it. */
-    "screen.share.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }
+    "screen.share.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }
     /** Orca's viewer window this plugin opened stopped viewing (closed, replaced, or the share ended). Only that plugin hears it. */
-    "screen.view.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" }
+    "screen.view.ended": { shareId: string; reason: "stopped_by_user" | "stopped_by_plugin" | "pane_closed" | "transport_ended" | "window_closed" | "replaced" | "plugin_stopped" }
   }
   export type PluginEventName = keyof PluginEvents
 

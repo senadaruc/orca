@@ -1,5 +1,5 @@
 import { PLUGIN_HOST_API } from '../../../shared/plugins/workers/plugin-host-api'
-import { getPluginScreenShareBroker } from '../screen-share/plugin-screen-share-broker'
+import { getPluginScreenShareBroker } from '../screen-share/plugin-screen-share-broker-registry'
 import type { PluginScreenShareStartResult } from '../../../shared/screen-share/plugin-screen-share-protocol'
 import { bind, type BoundPluginHostMethod } from './plugin-host-method-bind'
 

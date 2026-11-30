@@ -60,6 +60,11 @@ export function createLoopbackScreenShareTransport(
   return {
     kind: 'loopback',
     async publish({ url, track }) {
+      // Tests widen the window between the picker and a live share with `?publishDelayMs=`.
+      const delayMs = Math.min(10_000, Number(new URL(url).searchParams.get('publishDelayMs')) || 0)
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+      }
       const Processor = globalThis.MediaStreamTrackProcessor
       if (!Processor) {
         throw new Error('This renderer cannot read video frames.')

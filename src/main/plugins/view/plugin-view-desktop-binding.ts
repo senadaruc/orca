@@ -37,7 +37,16 @@ export function bindPluginDesktopViews(
         payload,
         ...pluginEventDeliveryFor(service.eventDelivery, pluginKey)
       }),
-    relayLoopbackSignals: !app.isPackaged
+    relayLoopbackSignals: !app.isPackaged,
+    // `restarting` is a crashed worker: its share ends rather than outliving it.
+    isPluginLive: async (pluginKey) => {
+      const entry = (await listPluginsForClients(service)).find(
+        (plugin) => plugin.pluginKey === pluginKey
+      )
+      return entry?.status === 'running' || entry?.status === 'idle'
+    },
+    onPluginsChanged: (listener) => service.onChanged(listener),
+    requireOwnedCapture: app.isPackaged
   })
   // The one main window, so a worker's editor.open and commands.run always reach the same one.
   setPluginHostRendererRequest((body) => {

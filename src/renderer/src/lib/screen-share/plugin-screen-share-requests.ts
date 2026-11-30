@@ -4,11 +4,16 @@ import type {
   PluginScreenShareStartResult
 } from '../../../../shared/screen-share/plugin-screen-share-protocol'
 import type {
+  ScreenShareCapture,
   ScreenShareEndReason,
   ScreenShareTarget
 } from '../../../../shared/screen-share/screen-share-capture-types'
 import type { ScreenShareTargetName } from './screen-share-pane-targets'
-import { startScreenShare, useScreenShareSessionStore } from './screen-share-session'
+import {
+  ScreenShareCancelledError,
+  startScreenShare,
+  useScreenShareSessionStore
+} from './screen-share-session'
 import {
   getScreenShareTransport,
   isScreenShareTransportAvailable
@@ -24,6 +29,8 @@ type PluginShare = {
 
 // Media tokens stay here, out of any store React or devtools can read.
 const pendingMedia = new Map<string, PluginScreenShareStartRequest>()
+// Captures started for a request still connecting, so a cancel ends them at once.
+const connectingCaptures = new Map<string, ScreenShareCapture>()
 let activeShare: PluginShare | null = null
 
 function captureEndReason(reason: ScreenShareEndReason): PluginScreenShareEndReason {
@@ -67,10 +74,42 @@ export async function startPluginScreenShare(
   if (!request || !api) {
     return
   }
-  const capture = await startScreenShare(target, name, {
-    pluginName: request.pluginName,
-    title: request.title
+  // Main may cancel at any await below (plugin stop, worker gone); cancellation always wins.
+  const cancelled = (): boolean => !pendingMedia.has(requestId)
+  const capture = await startScreenShare(
+    target,
+    name,
+    { pluginName: request.pluginName, title: request.title },
+    cancelled
+  ).catch((error: unknown) => {
+    if (error instanceof ScreenShareCancelledError) {
+      return null
+    }
+    throw error
   })
+  if (!capture) {
+    return
+  }
+  connectingCaptures.set(requestId, capture)
+  try {
+    await publishPluginScreenShare(requestId, request, target, capture)
+  } finally {
+    connectingCaptures.delete(requestId)
+  }
+}
+
+async function publishPluginScreenShare(
+  requestId: string,
+  request: PluginScreenShareStartRequest,
+  target: ScreenShareTarget,
+  capture: ScreenShareCapture
+): Promise<void> {
+  const api = window.api.screenShare
+  if (!api) {
+    capture.stop()
+    return
+  }
+  const cancelled = (): boolean => !pendingMedia.has(requestId)
   const share: PluginShare = { shareId: request.shareId, endReason: null }
   const pluginTarget = target.target
   let publication: { stop: () => void } | null = null
@@ -100,9 +139,17 @@ export async function startPluginScreenShare(
         void api.reportPluginState({ shareId: share.shareId, state, target: pluginTarget })
     })
   } catch {
-    reply(requestId, { started: false, reason: 'publish_failed' })
     capture.stop()
+    if (cancelled()) {
+      return
+    }
+    reply(requestId, { started: false, reason: 'publish_failed' })
     throw new ScreenSharePublishError('The share could not reach its destination.')
+  }
+  if (cancelled()) {
+    publication.stop()
+    capture.stop()
+    return
   }
   if (ended) {
     // The capture stopped while connecting (pill, pane closed): nothing went out.
@@ -144,8 +191,9 @@ export function installPluginScreenShareRequests(): () => void {
   })
   const offStop = api.onPluginStop(({ shareId, requestId }) => {
     if (requestId) {
-      // Main already answered the plugin; only the picker goes.
+      // Main already answered the plugin; the picker and any capture for it go.
       pendingMedia.delete(requestId)
+      connectingCaptures.get(requestId)?.stop()
       if (useScreenShareSessionStore.getState().pluginRequest?.requestId === requestId) {
         useScreenShareSessionStore.setState({ pickerOpen: false, pluginRequest: null })
       }
@@ -153,8 +201,11 @@ export function installPluginScreenShareRequests(): () => void {
     }
     const share = activeShare
     const capture = useScreenShareSessionStore.getState().capture
-    if (share?.shareId === shareId && capture) {
-      share.endReason = 'stopped_by_plugin'
+    // `*`: main saw a capture no live share owns.
+    if (capture && (shareId === '*' || share?.shareId === shareId)) {
+      if (share) {
+        share.endReason = 'stopped_by_plugin'
+      }
       capture.stop()
     }
   })

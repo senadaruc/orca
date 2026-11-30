@@ -2,12 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
-import { createLoopbackScreenShareTransport } from '@/lib/screen-share/loopback-screen-share-transport'
-import {
-  getScreenShareTransport,
-  isScreenShareTransportAvailable,
-  registerScreenShareTransport
-} from '@/lib/screen-share/screen-share-transport-registry'
+import { connectScreenShareViewer } from '@/lib/screen-share/screen-share-viewer-connection'
 import type {
   ScreenShareViewerSession,
   ScreenShareViewerState
@@ -35,62 +30,10 @@ function useViewerConnection(): {
   const [session, setSession] = useState<ScreenShareViewerSession | null>(null)
   const [state, setState] = useState<ScreenShareViewerState>('connecting')
   const [track, setTrack] = useState<MediaStreamTrack | null>(null)
-
-  useEffect(() => {
-    const bridge = window.screenShareViewer
-    if (!bridge) {
-      setState('ended')
-      return
-    }
-    // No media server transport ships yet; dev builds view the same-machine loopback.
-    if (import.meta.env.DEV) {
-      registerScreenShareTransport(
-        createLoopbackScreenShareTransport({
-          send: bridge.sendLoopbackSignal,
-          onSignal: bridge.onLoopbackSignal
-        })
-      )
-    }
-    let disposed = false
-    let subscription: { stop: () => void } | null = null
-    const report = (next: ScreenShareViewerState): void => {
-      if (!disposed) {
-        setState(next)
-        void bridge.reportState(next)
-      }
-    }
-    void bridge.getSession().then(async (next) => {
-      if (disposed || !next || !isScreenShareTransportAvailable()) {
-        report('ended')
-        return
-      }
-      setSession(next)
-      try {
-        const started = await getScreenShareTransport().subscribe({
-          url: next.media.url,
-          token: next.media.token,
-          onTrack: (incoming) => {
-            setTrack(incoming)
-            report('live')
-          },
-          onEnded: () => report('ended'),
-          onStateChange: (change) => report(change)
-        })
-        if (disposed) {
-          started.stop()
-          return
-        }
-        subscription = started
-      } catch {
-        report('ended')
-      }
-    })
-    return () => {
-      disposed = true
-      subscription?.stop()
-    }
-  }, [])
-
+  useEffect(
+    () => connectScreenShareViewer({ onSession: setSession, onState: setState, onTrack: setTrack }),
+    []
+  )
   return { session, state, track }
 }
 

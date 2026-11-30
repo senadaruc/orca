@@ -9,10 +9,8 @@ import {
 import type {
   PluginScreenShareEndReason,
   PluginScreenShareStartResult,
-  PluginScreenShareTarget,
-  ScreenShareViewerSession
+  PluginScreenShareTarget
 } from '../../../shared/screen-share/plugin-screen-share-protocol'
-import type { ScreenShareMediaEndpoint } from '../../../shared/screen-share/screen-share-capture-types'
 import {
   SCREEN_SHARE_PLUGIN_ENDED_CHANNEL,
   SCREEN_SHARE_PLUGIN_START_REPLY_CHANNEL,
@@ -22,38 +20,10 @@ import {
   SCREEN_SHARE_TRANSPORT_CHANNEL
 } from '../../../shared/screen-share/screen-share-ipc-channels'
 import { isTrustedUIRenderer } from '../../ipc/ui'
-import { openScreenShareViewer } from '../../window/screen-share-viewer-window'
+import { onScreenShareCaptureActivity } from '../../window/screen-share-capture-grant'
+import { createPluginScreenShareViewers } from './plugin-screen-share-viewers'
 import { installScreenShareLoopbackRelay } from './screen-share-loopback-relay'
-
-export type PluginScreenShareBroker = {
-  isSupported: () => { supported: boolean; targets: PluginScreenShareTarget[]; transport: boolean }
-  start: (
-    input: {
-      pluginKey: string
-      pluginName: string
-      shareId: string
-      title: string
-      media: ScreenShareMediaEndpoint
-    },
-    signal?: AbortSignal
-  ) => Promise<PluginScreenShareStartResult>
-  stop: (pluginKey: string, shareId: string) => boolean
-  view: (input: {
-    pluginKey: string
-    pluginName: string
-    shareId: string
-    title: string
-    sharerName: string | null
-    media: ScreenShareMediaEndpoint
-  }) => { opened: true } | { opened: false; reason: 'transport_unavailable' | 'unsupported' }
-}
-
-let broker: PluginScreenShareBroker | null = null
-
-/** Null in a headless serve: no window can show Orca's picker. */
-export function getPluginScreenShareBroker(): PluginScreenShareBroker | null {
-  return broker
-}
+import { setPluginScreenShareBroker } from './plugin-screen-share-broker-registry'
 
 type PendingStart = {
   requestId: string
@@ -62,7 +32,6 @@ type PendingStart = {
   settle: (result: PluginScreenShareStartResult) => void
 }
 type ActiveShare = { pluginKey: string; shareId: string; target: PluginScreenShareTarget }
-type ActiveViewer = { pluginKey: string; shareId: string; ended: boolean }
 
 function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
   return values.some((candidate) => candidate === value)
@@ -84,11 +53,19 @@ export function installPluginScreenShareBroker(options: {
   emitToPlugin: (pluginKey: string, event: PluginEventName, payload: unknown) => void
   /** Dev builds relay the loopback test transport's signalling. */
   relayLoopbackSignals: boolean
+  /** Enabled, consented and its worker not crashed. */
+  isPluginLive: (pluginKey: string) => Promise<boolean>
+  onPluginsChanged: (listener: () => void) => () => void
+  /** Packaged builds: every capture belongs to a plugin's share (dev builds also capture from Dev Tools). */
+  requireOwnedCapture: boolean
 }): void {
   let transportAvailable = false
   let pending: PendingStart | null = null
   let active: ActiveShare | null = null
   const watched = new WeakSet<WebContents>()
+  // Requests already answered, so a late `started` reply can be stopped instead of left running.
+  const settledShareIds = new Map<string, string>()
+  const viewers = createPluginScreenShareViewers(options.emitToPlugin)
 
   const mainContents = (): WebContents | null => {
     const window = options.getMainWindow()
@@ -116,7 +93,23 @@ export function installPluginScreenShareBroker(options: {
   const settlePending = (result: PluginScreenShareStartResult): void => {
     const waiting = pending
     pending = null
-    waiting?.settle(result)
+    if (waiting) {
+      settledShareIds.set(waiting.requestId, waiting.shareId)
+      if (settledShareIds.size > 16) {
+        settledShareIds.delete(settledShareIds.keys().next().value ?? '')
+      }
+      waiting.settle(result)
+    }
+  }
+  /** With a request id the window closes that picker and drops that start; `*` ends any capture. */
+  const sendStop = (stop: { shareId: string; requestId?: string }): void => {
+    mainContents()?.send(SCREEN_SHARE_PLUGIN_STOP_CHANNEL, stop)
+  }
+  const cancelPending = (): void => {
+    if (pending) {
+      sendStop({ shareId: pending.shareId, requestId: pending.requestId })
+      settlePending({ started: false, reason: 'cancelled' })
+    }
   }
   // A reload or crash takes the picker, the capture and the transport down with the page.
   function watchMainContents(contents: WebContents): void {
@@ -148,7 +141,15 @@ export function installPluginScreenShareBroker(options: {
   ipcMain.handle(SCREEN_SHARE_PLUGIN_START_REPLY_CHANNEL, (event, reply: unknown) => {
     const record = readRecord(reply)
     const result = readRecord(record?.result)
-    if (!fromMainWindow(event) || !pending || record?.requestId !== pending.requestId || !result) {
+    if (!fromMainWindow(event) || !result || typeof record?.requestId !== 'string') {
+      return
+    }
+    if (pending?.requestId !== record.requestId) {
+      // Cancelled, timed out or its plugin went away meanwhile: nothing may keep sharing.
+      const shareId = settledShareIds.get(record.requestId)
+      if (result.started === true && shareId) {
+        sendStop({ shareId })
+      }
       return
     }
     const waiting = pending
@@ -183,6 +184,14 @@ export function installPluginScreenShareBroker(options: {
     const record = readRecord(change)
     if (
       fromMainWindow(event) &&
+      typeof record?.shareId === 'string' &&
+      record.shareId !== active?.shareId
+    ) {
+      sendStop({ shareId: record.shareId })
+      return
+    }
+    if (
+      fromMainWindow(event) &&
       active &&
       record?.shareId === active.shareId &&
       (record.state === 'live' || record.state === 'reconnecting')
@@ -201,18 +210,28 @@ export function installPluginScreenShareBroker(options: {
     mainContents
   })
 
-  const endViewer = (viewerSession: ActiveViewer, reason: PluginScreenShareEndReason): void => {
-    if (viewerSession.ended) {
-      return
+  // Owners must stay live: a disabled, removed or crashed plugin's share and viewer end.
+  const checkOwners = async (): Promise<void> => {
+    if (pending && !(await options.isPluginLive(pending.pluginKey))) {
+      cancelPending()
     }
-    viewerSession.ended = true
-    options.emitToPlugin(viewerSession.pluginKey, 'screen.view.ended', {
-      shareId: viewerSession.shareId,
-      reason
-    })
+    if (active && !(await options.isPluginLive(active.pluginKey))) {
+      sendStop({ shareId: active.shareId })
+      endActive('plugin_stopped')
+    }
+    const viewerOwner = viewers.owner()
+    if (viewerOwner && !(await options.isPluginLive(viewerOwner))) {
+      viewers.closeForStoppedPlugin()
+    }
   }
+  options.onPluginsChanged(() => void checkOwners())
+  onScreenShareCaptureActivity((capturing) => {
+    if (capturing && options.requireOwnedCapture && !pending && !active) {
+      sendStop({ shareId: '*' })
+    }
+  })
 
-  broker = {
+  setPluginScreenShareBroker({
     isSupported: () => ({
       supported: mainContents() !== null,
       targets: [...PLUGIN_SCREEN_SHARE_TARGETS],
@@ -233,8 +252,7 @@ export function installPluginScreenShareBroker(options: {
       return new Promise((resolve) => {
         const onAbort = (): void => {
           if (pending?.requestId === requestId) {
-            contents.send(SCREEN_SHARE_PLUGIN_STOP_CHANNEL, { shareId: input.shareId, requestId })
-            settlePending({ started: false, reason: 'cancelled' })
+            cancelPending()
           }
         }
         pending = {
@@ -259,8 +277,7 @@ export function installPluginScreenShareBroker(options: {
     stop: (pluginKey, shareId) => {
       const contents = mainContents()
       if (pending && pending.pluginKey === pluginKey && pending.shareId === shareId) {
-        contents?.send(SCREEN_SHARE_PLUGIN_STOP_CHANNEL, { shareId, requestId: pending.requestId })
-        settlePending({ started: false, reason: 'cancelled' })
+        cancelPending()
         return true
       }
       if (!active || active.pluginKey !== pluginKey || active.shareId !== shareId) {
@@ -271,7 +288,7 @@ export function installPluginScreenShareBroker(options: {
         return true
       }
       // The window ends the capture and reports `stopped_by_plugin` back.
-      contents.send(SCREEN_SHARE_PLUGIN_STOP_CHANNEL, { shareId })
+      sendStop({ shareId })
       return true
     },
     view: (input) => {
@@ -281,28 +298,14 @@ export function installPluginScreenShareBroker(options: {
       if (!transportAvailable) {
         return { opened: false, reason: 'transport_unavailable' }
       }
-      const viewerSession: ActiveViewer = {
-        pluginKey: input.pluginKey,
-        shareId: input.shareId,
-        ended: false
-      }
-      const session: ScreenShareViewerSession = {
+      viewers.open(input.pluginKey, {
         shareId: input.shareId,
         title: input.title,
         sharerName: input.sharerName,
         pluginName: input.pluginName,
         media: input.media
-      }
-      openScreenShareViewer(session, {
-        onState: (state) => {
-          if (state === 'ended') {
-            endViewer(viewerSession, 'transport_ended')
-          }
-        },
-        onClosed: (reason) =>
-          endViewer(viewerSession, reason === 'replaced' ? 'replaced' : 'stopped_by_user')
       })
       return { opened: true }
     }
-  }
+  })
 }

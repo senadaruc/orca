@@ -84,12 +84,21 @@ export function closeScreenSharePicker(): void {
   useScreenShareSessionStore.setState({ pickerOpen: false, pluginRequest: null })
 }
 
+/** The request a capture was starting for was withdrawn; the capture was already stopped. */
+export class ScreenShareCancelledError extends Error {}
+
 export async function startScreenShare(
   target: ScreenShareTarget,
   name: ScreenShareTargetName,
-  destination: ScreenShareDestination | null = null
+  destination: ScreenShareDestination | null = null,
+  isCancelled: () => boolean = () => false
 ): Promise<ScreenShareCapture> {
   const capture = await startScreenShareCapture(target, screenShareTargetLabel(name))
+  // Checked before the pill appears, so a withdrawn request never shows as sharing.
+  if (isCancelled()) {
+    capture.stop()
+    throw new ScreenShareCancelledError('The share request was withdrawn.')
+  }
   capture.onEnded((reason) => {
     detachAllSinks()
     if (useScreenShareSessionStore.getState().capture === capture) {
