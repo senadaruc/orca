@@ -38,9 +38,10 @@ export function managedUpdateLine(update: SshManagedServerUpdateNote): SshHostSe
           'Runs an older version of Orca’s server than this app; the last update was rolled back. Use Update server to try again.'
         )
       }
+    // A server this build can't update stays behind for good, unlike a deferred update.
     case 'no-template':
       return {
-        tone: 'muted',
+        tone: 'warning',
         text: translate(
           'auto.components.settings.sshHostServer.behindNoTemplate',
           'Runs a version of Orca’s server this app can’t update; this build has no server for this host.'

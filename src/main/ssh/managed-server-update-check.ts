@@ -97,6 +97,10 @@ function skipped(
         recorded: true
       }
     case 'no-template':
+      console.warn(
+        '[ssh] Not updating the managed Orca server: this build ships no orcad template for its target.'
+      )
+      return { note: { state: reason }, reason: 'connected', recorded: false }
     case 'migrating':
       return { note: { state: reason }, reason: 'connected', recorded: false }
     case 'current':

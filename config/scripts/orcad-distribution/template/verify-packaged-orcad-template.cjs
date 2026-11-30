@@ -156,8 +156,14 @@ function verifyTarget(resourcesDir, templateDir, target, value, schemaVersion) {
   requireExactNames(listFiles(targetDir), inventory, `${target} file inventory`)
 }
 
+// build-mac-local.mjs sets it for a local template built only on the hosts at hand.
+function packagedTemplateTargets(env = process.env) {
+  const local = env.ORCA_LOCAL_ORCAD_TEMPLATE_TARGETS?.split(',').filter(Boolean)
+  return local?.length ? local : ORCAD_TEMPLATE_TARGETS
+}
+
 /** `targets` narrows the inventory for a CI-only partial template; packaging checks them all. */
-function verifyPackagedOrcadTemplate(resourcesDir, targets = ORCAD_TEMPLATE_TARGETS) {
+function verifyPackagedOrcadTemplate(resourcesDir, targets = packagedTemplateTargets()) {
   const templateDir = join(resourcesDir, 'orcad-template')
   const manifest = requireRecord(readManifest(templateDir), 'manifest')
   if (![TEMPLATE_SCHEMA_VERSION, 4].includes(manifest.schemaVersion)) {

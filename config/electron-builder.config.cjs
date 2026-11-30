@@ -298,6 +298,8 @@ module.exports = {
     '!mobile{,/**/*}',
     '!native{,/**/*}',
     '!skills{,/**/*}',
+    // Untracked agent workspaces in a local checkout (43k files once landed in app.asar).
+    '!workspaces{,/**/*}',
     // Authoring guides/stubs compile into runtime artifacts; source trees only duplicate content.
     '!skill-guides{,/**/*}',
     '!skill-stubs{,/**/*}',
