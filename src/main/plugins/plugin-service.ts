@@ -44,6 +44,7 @@ import { invokePluginWorkerCommand } from './plugin-command-invocation'
 import { deliverPluginEvent, pluginWorkersWantEvent } from './plugin-event-delivery'
 import type { PluginEventDeliveryContext } from './plugin-event-delivery'
 import { PluginInstallationState } from './installation/plugin-installation-state'
+import { PluginApprovalReadiness } from './plugin-approval-readiness'
 
 export class PluginService {
   readonly options: PluginServiceOptions
@@ -59,7 +60,7 @@ export class PluginService {
   private runtimeDelegate: PluginRuntimeDelegate | null = null
   private initPromise: Promise<void> | null = null
   private refreshChain: Promise<void> = Promise.resolve()
-  private contentPacksReady = false
+  private readonly approvalReadiness = new PluginApprovalReadiness()
   private disposed = false
   private readonly installed = new PluginInstallationState({
     pluginsDir: () => getUserPluginsDir(this.options.userDataPath),
@@ -81,7 +82,7 @@ export class PluginService {
       log: (pluginKey) => this.installed.captureLog(pluginKey, 'warn'),
       runtimeDelegate: () => this.runtimeDelegate
     })
-    this.hostCall = createPluginServiceHostCall((pluginKey, caller) =>
+    this.hostCall = createPluginServiceHostCall(this.approvalReadiness, (pluginKey, caller) =>
       resolvePluginServiceHostCallPolicy({
         pluginKey,
         caller,
@@ -113,6 +114,7 @@ export class PluginService {
       capabilities: (pluginKey) => this.getGrantedCapabilities(pluginKey),
       isCurrentApproved: (spec) => isApprovedWorkerSpec(spec, resolveApproved(spec.pluginKey)),
       isApprovalKept: (spec) => isApprovedWorkerSpec(spec, resolveApproved(spec.pluginKey, true)),
+      approvalReadiness: this.approvalReadiness,
       executeHostCall: (pluginKey, method, params, signal) =>
         this.executeHostCall(pluginKey, method, params, 'worker', signal ? { signal } : undefined),
       onPanelPost: (pluginKey, post) => this.panelBridge.onWorkerPost(pluginKey, post),
@@ -172,7 +174,7 @@ export class PluginService {
     if (this.disposed) {
       return
     }
-    this.contentPacksReady = false
+    this.approvalReadiness.pause()
     if (!enabled) {
       this.panels.revokeAll()
     }
@@ -193,7 +195,7 @@ export class PluginService {
       (plugin) => isPluginApproved(enabled, plugin, consentLists),
       this.options.getKeybindings?.()
     )
-    this.contentPacksReady = true
+    this.approvalReadiness.resume()
     const nextSpecs = collectApprovedWorkerSpecs(next, (plugin) => this.isRuntimeApproved(plugin))
     // Notify before slow shutdown so feature-off unmounts panels immediately.
     this.notifyChanged(true)
@@ -245,7 +247,7 @@ export class PluginService {
 
   private isRuntimeApproved(plugin: ValidDiscoveredPlugin, allowRefreshPause = false): boolean {
     return (
-      (allowRefreshPause || this.contentPacksReady) &&
+      (allowRefreshPause || this.approvalReadiness.ready) &&
       this.activationState(plugin) === 'approved' &&
       !this.contentPacks.error(plugin.pluginKey) &&
       !pluginPolicyBlockError(this.options, plugin.pluginKey)
@@ -317,13 +319,13 @@ export class PluginService {
   }
 
   private async performActivationStateReconciliation(): Promise<void> {
-    this.contentPacksReady = false
+    this.approvalReadiness.pause()
     await this.contentPacks.reconcile(
       this.installed.discovered,
       (plugin) => this.activationState(plugin) === 'approved',
       this.options.getKeybindings?.()
     )
-    this.contentPacksReady = true
+    this.approvalReadiness.resume()
     const nextSpecs = collectApprovedWorkerSpecs(this.installed.discovered, (plugin) =>
       this.isRuntimeApproved(plugin)
     )

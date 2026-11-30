@@ -141,6 +141,24 @@ describe('revocation during an admitted call', () => {
   })
 })
 
+describe('a call during a reconciliation', () => {
+  it('waits for the refresh in flight and is admitted, not refused as unconsented', async () => {
+    const { service, dialog, writes, save, key } = await createSavingPlugin()
+    dialog.open()
+    const refreshing = service.refresh()
+    let paused = false
+    for (let tick = 0; tick < 500 && !paused; tick += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      paused = service.getGrantedCapabilities(key) === null
+    }
+    expect(paused).toBe(true)
+    const pending = save()
+    await refreshing
+    await expect(pending).resolves.toMatchObject({ ok: true })
+    expect(writes).toEqual([key])
+  })
+})
+
 describe('revocation checks inside executePluginHostCall', () => {
   it('re-checks after the audit write and before terminal input', async () => {
     let active = true

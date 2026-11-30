@@ -11,6 +11,7 @@ import {
 import { buildPluginWorkerSpawnSpec, pluginWorkerSpawnSpecsEqual } from './plugin-worker-spawn-spec'
 import type { PluginWorkerHandle } from './plugin-host-process'
 import type { PluginRunState } from './plugin-supervisor'
+import type { PluginApprovalReadiness } from '../plugin-approval-readiness'
 import type { PluginWorkerPanelPost } from '../../../shared/plugins/workers/plugin-panel-bridge-protocol'
 
 export type PluginWorkerControllerOptions = {
@@ -23,6 +24,8 @@ export type PluginWorkerControllerOptions = {
   isCurrentApproved: (spec: PluginWorkerSpawnSpec) => boolean
   /** Gates crash restarts: a refresh's temporary pause is not revocation. */
   isApprovalKept?: (spec: PluginWorkerSpawnSpec) => boolean
+  /** Settles once no consent reconciliation is in flight, so approval reads are decided. */
+  approvalReadiness?: Pick<PluginApprovalReadiness, 'settled'>
   executeHostCall: (
     pluginKey: string,
     method: string,
@@ -73,6 +76,8 @@ export class PluginWorkerController {
       throw new Error(`plugin ${plugin.pluginKey} has no worker entry`)
     }
     try {
+      // Mid-reconciliation approval is undecided: wait rather than refuse an approved plugin.
+      await this.options.approvalReadiness?.settled()
       const capabilities = this.options.capabilities(plugin.pluginKey)
       if (!capabilities) {
         throw new Error(`plugin ${plugin.pluginKey} is no longer approved`)
@@ -96,6 +101,7 @@ export class PluginWorkerController {
             contentHash: spec.reviewedContentHash ?? null
           })
       })
+      await this.options.approvalReadiness?.settled()
       if (!this.options.isCurrentApproved(spec)) {
         await this.manager.deactivate(plugin.pluginKey)
         throw new Error(`plugin ${plugin.pluginKey} changed or was disabled during activation`)

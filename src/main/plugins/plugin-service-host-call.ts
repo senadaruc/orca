@@ -21,6 +21,7 @@ import type {
 } from '../../shared/plugins/frames/plugin-protocol'
 import { executePluginHostCallRequest } from './workers/plugin-host-call-adapter'
 import { getPluginHostRendererActions } from './view/plugin-host-renderer-actions'
+import type { PluginApprovalReadiness } from './plugin-approval-readiness'
 import type { PluginAppearanceService } from './appearance/plugin-appearance-service'
 
 /** Who made a call: the open panel (frames only), and its host window's WebContents for desktop
@@ -128,6 +129,9 @@ export type PluginServiceHostCall = (
 
 /** PluginService's one host-call entry: authenticate the request, then bind policy per call. */
 export function createPluginServiceHostCall(
+  /** A call that lands mid-reconciliation waits for its outcome instead of reading the
+   *  reconciliation as a revocation. */
+  approval: Pick<PluginApprovalReadiness, 'settled'>,
   policy: (pluginKey: string, caller: PluginHostCaller | undefined) => PluginHostCallPolicy
 ): PluginServiceHostCall {
   return (pluginKey, method, params, surface, caller) =>
@@ -135,6 +139,9 @@ export function createPluginServiceHostCall(
       pluginKey,
       request: { method, params },
       surface,
-      resolvePolicy: (boundPluginKey) => policy(boundPluginKey, caller)
+      resolvePolicy: async (boundPluginKey) => {
+        await approval.settled(caller?.signal)
+        return policy(boundPluginKey, caller)
+      }
     })
 }
