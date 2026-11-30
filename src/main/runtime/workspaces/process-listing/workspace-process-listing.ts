@@ -58,6 +58,7 @@ import {
 import { isWorkspaceNotificationMuted } from '../../push/notifications/workspace-notification-mute'
 import { WorkerAutoReleaseActivity } from '../../orchestration/terminal-authority/release/worker-auto-release-activity'
 import { nativeChatIdleStopMs } from '../../../../shared/native-chat/native-chat-idle-stop'
+import { readClaudeRateLimitPrompt } from '../../../../shared/claude-rate-limit-prompt'
 const DEFAULT_WORKTREE_PS_LIMIT = 200
 
 export abstract class OrcaRuntimeWithGetWorktreePs extends RuntimeChatWorkerEvents {
@@ -121,12 +122,29 @@ export abstract class OrcaRuntimeWithGetWorktreePs extends RuntimeChatWorkerEven
         getTerminalHandlesForPty: (ptyId) => this.getExistingTerminalHandlesForPtyId(ptyId),
         getSummary
       })
-    const rowSources = collectRuntimeWorktreeAgentSources({
-      mirroredWorktreeIdByTabId,
-      connectedPtyEvidence,
-      hookSnapshots: this.getAgentStatusSnapshotFn?.() ?? [],
-      readStructuredSummary: getStructuredAgentSessionHost()?.readStatusSummary
-    })
+    const rowSources = new Map(
+      collectRuntimeWorktreeAgentSources({
+        mirroredWorktreeIdByTabId,
+        connectedPtyEvidence,
+        hookSnapshots: this.getAgentStatusSnapshotFn?.() ?? [],
+        readStructuredSummary: getStructuredAgentSessionHost()?.readStatusSummary
+      })
+    )
+    for (const [key, source] of rowSources) {
+      if (source.agentType !== 'claude' || !source.hasLivePty || source.structuredHost) {
+        continue
+      }
+      const ptyId = source.ptyId ?? this.getPtyRecordForPaneKey(source.paneKey)?.ptyId
+      const screen = ptyId ? this.readCurrentClaudeRateLimitFrame(ptyId) : null
+      if (screen && readClaudeRateLimitPrompt(screen.lines)) {
+        rowSources.set(key, {
+          ...source,
+          state: 'blocked',
+          workingMode: undefined,
+          updatedAt: Date.now()
+        })
+      }
+    }
     attachRuntimeWorktreeAgentRows({
       summaries,
       terminalTitleEvidenceByWorktreeId,
