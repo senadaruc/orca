@@ -51,6 +51,7 @@ Methods whose capability is `none` need no capability but still need the plugin 
 | [`screenShare.start`](#screensharestart) | `screen:share` | worker | yes | 1.5 | Asks the person to share: Orca's picker names the plugin and `title` and lets them pick this window or one pane, or cancel; the plugin never picks or skips it. Once they pick, `screen.share.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the share is live or refused. One share at a time; `screen.share.ended` says when it stops. |
 | [`screenShare.stop`](#screensharestop) | `screen:share` | worker | yes | 1.5 | Stops this plugin's share; `screen.share.ended` follows with `stopped_by_plugin`. |
 | [`screenShare.view`](#screenshareview) | `screen:view` | worker | yes | 1.5 | Opens Orca's viewer window on a share. `screen.view.media_needed` asks for the media server; answer with `screenShare.provideMedia`. Resolves once the viewer has it (`transport_unavailable` when no answer comes). Closing it stops viewing and fires `screen.view.ended`. |
+| [`screenShare.stopView`](#screensharestopview) | `screen:view` | worker | yes | 1.5 | Closes the viewer this plugin opened on that share; `screen.view.ended` follows with `stopped_by_plugin`. A viewer that shows no picture 60 s after opening ends on its own with `transport_ended`. |
 | [`screenShare.provideMedia`](#screenshareprovidemedia) | none | worker | yes | 1.5 | Answers one `screen.share.media_needed` or `screen.view.media_needed` with the media server URL and a fresh token, within 15 s. Each request takes one answer, from the plugin it was sent to; Orca asks again whenever the transport reconnects. |
 
 ### `workspace.readContext`
@@ -363,6 +364,14 @@ Opens Orca's viewer window on a share. `screen.view.media_needed` asks for the m
 
 ```ts
 (params: { shareId: string; title: string; sharerName?: string }) => { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }
+```
+
+### `screenShare.stopView`
+
+Closes the viewer this plugin opened on that share; `screen.view.ended` follows with `stopped_by_plugin`. A viewer that shows no picture 60 s after opening ends on its own with `transport_ended`.
+
+```ts
+(params: { shareId: string }) => { stopped: boolean }
 ```
 
 ### `screenShare.provideMedia`

@@ -16,6 +16,8 @@ export const PLUGIN_SCREEN_SHARE_URL_PROTOCOLS = ['wss:', 'https:', 'orca-loopba
 export const PLUGIN_SCREEN_SHARE_LOOPBACK_URL_PROTOCOLS = ['ws:', 'http:'] as const
 /** How long Orca waits for the owning plugin's `screenShare.provideMedia` answer. */
 export const PLUGIN_SCREEN_SHARE_MEDIA_TIMEOUT_MS = 15_000
+/** A viewer that shows no track this long after opening ends with `transport_ended`. */
+export const PLUGIN_SCREEN_SHARE_VIEWER_CONNECT_TIMEOUT_MS = 60_000
 
 export const PLUGIN_SCREEN_SHARE_TARGETS = ['window', 'pane'] as const
 
@@ -192,6 +194,19 @@ export const PLUGIN_SCREEN_SHARE_METHODS_API = {
     surfaces: WORKER_ONLY,
     params: viewParams,
     result: viewResult
+  }),
+  'screenShare.stopView': spec({
+    summary: `Closes the viewer this plugin opened on that share; \`screen.view.ended\` follows with \`stopped_by_plugin\`. A viewer that shows no picture ${PLUGIN_SCREEN_SHARE_VIEWER_CONNECT_TIMEOUT_MS / 1000} s after opening ends on its own with \`transport_ended\`.`,
+    since: 5,
+    scope: 'desktop',
+    capability: 'screen:view',
+    mutation: true,
+    surfaces: WORKER_ONLY,
+    params: stopParams,
+    result: z.object({
+      /** False when this plugin has no viewer open on that share. */
+      stopped: z.boolean()
+    })
   }),
   'screenShare.provideMedia': spec({
     summary: `Answers one \`screen.share.media_needed\` or \`screen.view.media_needed\` with the media server URL and a fresh token, within ${PLUGIN_SCREEN_SHARE_MEDIA_TIMEOUT_MS / 1000} s. Each request takes one answer, from the plugin it was sent to; Orca asks again whenever the transport reconnects.`,

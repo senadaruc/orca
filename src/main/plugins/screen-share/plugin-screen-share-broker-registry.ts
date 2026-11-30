@@ -16,6 +16,8 @@ export type PluginScreenShareBroker = {
     signal?: AbortSignal
   ) => Promise<PluginScreenShareStartResult>
   stop: (pluginKey: string, shareId: string) => boolean
+  /** Closes this plugin's viewer of that share; false when it has none open. */
+  stopView: (pluginKey: string, shareId: string) => boolean
   view: (input: {
     pluginKey: string
     pluginName: string

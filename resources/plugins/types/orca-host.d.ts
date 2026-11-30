@@ -268,6 +268,12 @@ declare module 'orca/host' {
       result: { opened: true } | { opened: false; reason: "transport_unavailable" | "unsupported" }
       surfaces: "worker"
     }
+    /** Closes the viewer this plugin opened on that share; `screen.view.ended` follows with `stopped_by_plugin`. A viewer that shows no picture 60 s after opening ends on its own with `transport_ended`. Since host API 1.5. */
+    "screenShare.stopView": {
+      params: { shareId: string }
+      result: { stopped: boolean }
+      surfaces: "worker"
+    }
     /** Answers one `screen.share.media_needed` or `screen.view.media_needed` with the media server URL and a fresh token, within 15 s. Each request takes one answer, from the plugin it was sent to; Orca asks again whenever the transport reconnects. Since host API 1.5. */
     "screenShare.provideMedia": {
       params: { shareId: string; requestId: string; media: { url: string; token: string } }

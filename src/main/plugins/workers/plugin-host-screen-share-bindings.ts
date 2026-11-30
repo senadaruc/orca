@@ -52,6 +52,9 @@ export const PLUGIN_SCREEN_SHARE_HANDLERS = {
       sharerName: params.sharerName ?? null
     })
   }),
+  'screenShare.stopView': bind(api['screenShare.stopView'], async (params, { pluginId }) => ({
+    stopped: getPluginScreenShareBroker()?.stopView(pluginId, params.shareId) ?? false
+  })),
   'screenShare.provideMedia': bind(api['screenShare.provideMedia'], async (params, { pluginId }) =>
     getPluginScreenShareBroker()?.provideMedia(pluginId, params)
       ? { accepted: true as const }

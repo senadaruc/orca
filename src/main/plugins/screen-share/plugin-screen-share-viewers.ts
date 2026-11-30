@@ -1,6 +1,9 @@
 import { ipcMain } from 'electron'
 import type { PluginEventName } from '../../../shared/plugins/manifest/plugin-manifest'
-import { PLUGIN_SCREEN_SHARE_MEDIA_TIMEOUT_MS } from '../../../shared/plugins/workers/plugin-host-api-screen-share-methods'
+import {
+  PLUGIN_SCREEN_SHARE_MEDIA_TIMEOUT_MS,
+  PLUGIN_SCREEN_SHARE_VIEWER_CONNECT_TIMEOUT_MS
+} from '../../../shared/plugins/workers/plugin-host-api-screen-share-methods'
 import type {
   PluginScreenShareEndReason,
   ScreenShareViewerSession
@@ -20,6 +23,8 @@ type ViewerOwner = {
   ended: boolean
   /** Settles once: true when the viewer got its first media, false when it could not. */
   settleFirstMedia: (connected: boolean) => void
+  /** Ends a viewer that never shows a track. */
+  connectTimer?: ReturnType<typeof setTimeout>
 }
 
 // Room for the viewer window to load before it asks for media.
@@ -36,14 +41,23 @@ export function createPluginScreenShareViewers(
   owner: () => string | null
   /** Closes the viewer for a plugin that went away. */
   closeForStoppedPlugin: () => void
+  /** Closes this plugin's viewer of that share; false when it has none open. */
+  stopView: (pluginKey: string, shareId: string) => boolean
 } {
   let current: ViewerOwner | null = null
   const end = (viewer: ViewerOwner, reason: PluginScreenShareEndReason): void => {
-    viewer.settleFirstMedia(false)
-    media.cancel(viewer.shareId, 'viewer')
+    clearTimeout(viewer.connectTimer)
     if (!viewer.ended) {
       viewer.ended = true
       emitToPlugin(viewer.pluginKey, 'screen.view.ended', { shareId: viewer.shareId, reason })
+    }
+    viewer.settleFirstMedia(false)
+    media.cancel(viewer.shareId, 'viewer')
+  }
+  const endAndClose = (viewer: ViewerOwner, reason: PluginScreenShareEndReason): void => {
+    end(viewer, reason)
+    if (current === viewer) {
+      closeScreenShareViewer('closed')
     }
   }
 
@@ -96,9 +110,16 @@ export function createPluginScreenShareViewers(
           () => viewer.settleFirstMedia(false),
           PLUGIN_SCREEN_SHARE_MEDIA_TIMEOUT_MS + VIEWER_LOAD_ALLOWANCE_MS
         )
+        // Bounded: a viewer that never shows a track (the share already gone) does not wait forever.
+        viewer.connectTimer = setTimeout(
+          () => endAndClose(viewer, 'transport_ended'),
+          PLUGIN_SCREEN_SHARE_VIEWER_CONNECT_TIMEOUT_MS
+        )
         openScreenShareViewer(session, {
           onState: (state) => {
-            if (state === 'ended') {
+            if (state === 'live') {
+              clearTimeout(viewer.connectTimer)
+            } else if (state === 'ended') {
               end(viewer, 'transport_ended')
             }
           },
@@ -114,11 +135,17 @@ export function createPluginScreenShareViewers(
     // An ended viewer still shows its window until closed; it belongs to its plugin until then.
     owner: () => current?.pluginKey ?? null,
     closeForStoppedPlugin: () => {
-      const viewer = current
-      if (viewer) {
-        end(viewer, 'plugin_stopped')
-        closeScreenShareViewer('closed')
+      if (current) {
+        endAndClose(current, 'plugin_stopped')
       }
+    },
+    stopView: (pluginKey, shareId) => {
+      const viewer = current
+      if (!viewer || viewer.pluginKey !== pluginKey || viewer.shareId !== shareId) {
+        return false
+      }
+      endAndClose(viewer, 'stopped_by_plugin')
+      return true
     }
   }
 }

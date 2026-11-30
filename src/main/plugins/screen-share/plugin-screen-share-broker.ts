@@ -313,6 +313,7 @@ export function installPluginScreenShareBroker(options: {
       })
       return connected ? { opened: true } : { opened: false, reason: 'transport_unavailable' }
     },
+    stopView: (pluginKey, shareId) => viewers.stopView(pluginKey, shareId),
     provideMedia: (pluginKey, answer) => media.answer(pluginKey, answer)
   })
 }
