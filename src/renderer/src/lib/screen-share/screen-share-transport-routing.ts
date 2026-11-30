@@ -6,19 +6,32 @@ import type {
 import { isAllowedScreenShareMediaUrl } from '../../../../shared/plugins/workers/plugin-host-api-screen-share-methods'
 import { createLoopbackScreenShareTransport } from './loopback-screen-share-transport'
 import type { ScreenShareLoopbackSignalling } from './loopback-screen-share-transport'
-import { livekitScreenShareTransport } from './livekit-screen-share-transport'
+import { isLivekitMediaUrl, livekitScreenShareTransport } from './livekit-screen-share-transport'
 import { registerScreenShareTransport } from './screen-share-transport-registry'
 
-/** Hands the endpoint already fetched to the first call, then asks the plugin again as usual. */
-function replayFirst(
+/** Scheme and host: the part of the media server a later answer may not change. */
+function mediaServerOf(url: string): string {
+  const { protocol, host } = new URL(url)
+  return `${protocol}//${host}`
+}
+
+/**
+ * Hands the endpoint already fetched to the first call, then asks the plugin again as usual; every
+ * answer must stay on the first one's server, so a reconnect cannot move the share elsewhere.
+ */
+function pinnedToFirst(
   first: ScreenShareMediaEndpoint,
   getMedia: ScreenShareMediaSource
 ): ScreenShareMediaSource {
+  const server = mediaServerOf(first.url)
   let pending: ScreenShareMediaEndpoint | null = first
-  return () => {
-    const endpoint = pending
+  return async () => {
+    const endpoint = pending ?? (await getMedia())
     pending = null
-    return endpoint ? Promise.resolve(endpoint) : getMedia()
+    if (!isAllowedScreenShareMediaUrl(endpoint.url) || mediaServerOf(endpoint.url) !== server) {
+      throw new Error('The plugin answered with another media server.')
+    }
+    return endpoint
   }
 }
 
@@ -29,7 +42,7 @@ function routeByMediaUrl(loopback: ScreenShareTransport | null): ScreenShareTran
       if (loopback) {
         return loopback
       }
-    } else if (isAllowedScreenShareMediaUrl(url)) {
+    } else if (isLivekitMediaUrl(url)) {
       return livekitScreenShareTransport
     }
     throw new Error('No screen share transport serves this media server.')
@@ -40,14 +53,14 @@ function routeByMediaUrl(loopback: ScreenShareTransport | null): ScreenShareTran
       const first = await request.getMedia()
       return pick(first.url).publish({
         ...request,
-        getMedia: replayFirst(first, request.getMedia)
+        getMedia: pinnedToFirst(first, request.getMedia)
       })
     },
     async subscribe(request) {
       const first = await request.getMedia()
       return pick(first.url).subscribe({
         ...request,
-        getMedia: replayFirst(first, request.getMedia)
+        getMedia: pinnedToFirst(first, request.getMedia)
       })
     }
   }

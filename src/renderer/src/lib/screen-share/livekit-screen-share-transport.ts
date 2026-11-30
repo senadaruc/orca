@@ -7,6 +7,7 @@ import type {
   ScreenShareTransportEndReason,
   ScreenShareTransportState
 } from '../../../../shared/screen-share/screen-share-capture-types'
+import { isAllowedScreenShareMediaUrl } from '../../../../shared/plugins/workers/plugin-host-api-screen-share-methods'
 
 type Livekit = typeof LivekitClient
 
@@ -33,6 +34,11 @@ function loadLivekit(): Promise<Livekit> {
     }
   )
   return livekitModule
+}
+
+/** A media URL LiveKit may connect to: Orca's allowed schemes, minus the dev loopback's. */
+export function isLivekitMediaUrl(url: string): boolean {
+  return isAllowedScreenShareMediaUrl(url) && new URL(url).protocol !== 'orca-loopback:'
 }
 
 /** Why the server ended this participant for good; anything else is worth a fresh join. */
@@ -110,6 +116,9 @@ async function openSession(
   const join = async (): Promise<Room> => {
     // Every join asks again: the token is short-lived, and LiveKit's own resume keeps the last one.
     const { url, token } = await request.getMedia()
+    if (!isLivekitMediaUrl(url)) {
+      throw new MediaUnavailableError('The media server URL is not one LiveKit may use.')
+    }
     const next = new livekit.Room({
       adaptiveStream: false,
       dynacast: false,
