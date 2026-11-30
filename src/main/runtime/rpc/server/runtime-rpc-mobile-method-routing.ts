@@ -227,6 +227,8 @@ export const EXECUTION_HOST_METHODS = [
   'terminal.unsubscribe',
   'terminal.updateViewport',
   'terminal.wait',
+  'terminal.claudeRateLimitPrompt',
+  'terminal.respondToClaudeRateLimitPrompt',
   'worktree.activate',
   'worktree.create',
   'worktree.forceDeleteBranch',

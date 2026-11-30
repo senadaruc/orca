@@ -10,6 +10,7 @@ import {
 } from '../windows-terminal-shell'
 import { TERMINAL_PANE_SPLIT_SOURCES } from '../feature-education-telemetry'
 import { OptionalExecutionHostId } from './worktree-params'
+import { CLAUDE_RATE_LIMIT_CHOICES } from '../claude-rate-limit-prompt'
 
 // Refuse at the authoritative host boundary instead of returning an opaque relay spawn failure.
 export const WindowsShellOverrideParam = z
@@ -46,6 +47,11 @@ export const TerminalHandle = z.object({
   terminal: requiredString('Missing terminal handle'),
   // Additive fence understood by newer hosts; legacy hosts safely ignore it.
   expectedIncarnationId: requiredString('Missing PTY incarnation').optional()
+})
+
+export const TerminalRespondToClaudeRateLimitPrompt = TerminalHandle.extend({
+  promptId: z.string().regex(/^[a-f0-9]{32}$/),
+  choice: z.enum(CLAUDE_RATE_LIMIT_CHOICES)
 })
 
 export const TerminalClose = TerminalHandle.extend({

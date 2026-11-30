@@ -6,6 +6,9 @@ import type {
 } from './terminal/input/agent-prompt-submission-verification'
 import { verifyAgentPromptSubmission } from './terminal/input/agent-prompt-submission-verification'
 import { AgentPromptRequestCorrelation } from './agent-prompt-request-correlation'
+import { recognizeAgentProcess } from '../../shared/agent-status/process/agent-process-recognition'
+import { readClaudeRateLimitPrompt } from '../../shared/claude-rate-limit-prompt'
+import { hasDefaultClaudeMenuBindings } from '../claude/claude-rate-limit-keybindings'
 
 export abstract class OrcaRuntimeWithAgentPromptRequestCorrelation extends OrcaRuntimeWithSerializeAgentPromptSubmission {
   private readonly agentPromptCorrelation = new AgentPromptRequestCorrelation()
@@ -27,6 +30,71 @@ export abstract class OrcaRuntimeWithAgentPromptRequestCorrelation extends OrcaR
       processIncarnation: incarnationId ?? `${this.runtimeId}:${ptyId}:${generation}`,
       generation
     }
+  }
+
+  readCurrentClaudeRateLimitScreen(handle: string) {
+    const binding = this.getTerminalPromptRequestBinding(handle)
+    const { ptyId } = binding
+    const screen = this.readCurrentClaudeRateLimitFrame(ptyId)
+    return screen
+      ? {
+          binding,
+          outputSequence: this.getPtyOutputSequence(ptyId),
+          inputAt: this.terminalRunFacts.readLastDrivingInputAt(ptyId),
+          prompt: readClaudeRateLimitPrompt(screen.lines)
+        }
+      : null
+  }
+
+  protected readCurrentClaudeRateLimitFrame(ptyId: string) {
+    return this.providerSnapshotPreferredPtys.has(ptyId)
+      ? this.readCurrentProviderVisibleState(ptyId)
+      : this.readCaughtUpRuledScreen(ptyId)
+  }
+
+  async refreshClaudeRateLimitScreen(handle: string) {
+    const binding = this.getTerminalPromptRequestBinding(handle)
+    const { ptyId } = binding
+    const controller = this.ptyController
+    if (!controller) {
+      return null
+    }
+    let process = await controller.getForegroundProcess(ptyId)
+    if (!recognizeAgentProcess(process) && controller.confirmForegroundProcess) {
+      process = await controller.confirmForegroundProcess(ptyId)
+    }
+    if (recognizeAgentProcess(process)?.agent !== 'claude' || this.ptyController !== controller) {
+      return null
+    }
+    if (this.providerSnapshotPreferredPtys.has(ptyId)) {
+      if (!this.readCurrentProviderVisibleState(ptyId)) {
+        await this.captureProviderVisibleState(ptyId)
+      }
+    } else {
+      await this.readCurrentTerminalWaitScreen(ptyId)
+    }
+    const fresh = this.readCurrentClaudeRateLimitScreen(handle)
+    return fresh?.binding.ptyId === ptyId &&
+      fresh.binding.processIncarnation === binding.processIncarnation &&
+      fresh.binding.generation === binding.generation &&
+      this.ptyController === controller
+      ? fresh
+      : null
+  }
+
+  async canSendClaudeRateLimitKeys(handle: string): Promise<boolean> {
+    const paneKey = this.getPaneKeyForTerminalHandle(handle)
+    const pty = this.getLivePtyForHandle(handle)?.pty
+    if (!paneKey || !pty || pty.connectionId || pty.isWsl) {
+      return false
+    }
+    const row = (this.getAgentStatusSnapshotFn?.() ?? [])
+      .filter(
+        (item) => item.paneKey === paneKey && item.agentType === 'claude' && !item.structuredHost
+      )
+      .sort((a, b) => b.receivedAt - a.receivedAt)[0]
+    const transcriptPath = row?.providerSession?.transcriptPath
+    return !!transcriptPath && hasDefaultClaudeMenuBindings(transcriptPath)
   }
 
   async observeTerminalAgentPrompt(
