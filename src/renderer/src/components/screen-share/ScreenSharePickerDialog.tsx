@@ -21,7 +21,8 @@ import { translate } from '@/i18n/i18n'
 import { ScreenShareCaptureError } from '@/lib/screen-share/screen-share-capture'
 import {
   listScreenSharePanes,
-  type ScreenSharePaneOption
+  type ScreenSharePaneOption,
+  type ScreenShareTargetName
 } from '@/lib/screen-share/screen-share-pane-targets'
 import { toast } from 'sonner'
 import { ScreenShareAttributedText, ScreenShareTargetNameLabel } from './ScreenShareTargetNameLabel'
@@ -37,7 +38,6 @@ import {
   startPluginScreenShare
 } from '@/lib/screen-share/plugin-screen-share-requests'
 import type { ScreenShareTarget } from '../../../../shared/screen-share/screen-share-capture-types'
-import type { ScreenShareTargetName } from '@/lib/screen-share/screen-share-pane-targets'
 
 type Choice = 'window' | 'pane'
 
