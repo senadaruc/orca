@@ -32,6 +32,7 @@ export const HOST_OPERATION_OWNERSHIP = {
   git: 'host',
   github: 'credential',
   gitlab: 'credential',
+  handover: 'host',
   host: 'host',
   hostedReview: 'credential',
   jira: 'scope-picked',

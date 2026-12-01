@@ -98,10 +98,10 @@ function resolveHostDefaultBrowserProfile(state: AppState, hostId: ExecutionHost
     return profileId
   }
   const runtimeProfiles = state.browserSessionProfilesByHostId[hostId]
-  // Why: the runtime rejects a profile it lacks, and a pick of this desktop's is never its own.
-  const runtimeHasProfile = runtimeProfiles?.length
-    ? runtimeProfiles.some((profile) => profile.id === profileId)
-    : !isDesktopProfile(state, profileId)
+  // Why: a pick of this desktop's profile is never the runtime's own; its cached list can lag a pick it confirmed.
+  const runtimeHasProfile =
+    runtimeProfiles?.some((profile) => profile.id === profileId) === true ||
+    !isDesktopProfile(state, profileId)
   return runtimeHasProfile ? profileId : null
 }
 
