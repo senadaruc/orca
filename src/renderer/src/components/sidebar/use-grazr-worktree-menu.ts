@@ -15,7 +15,7 @@ import {
 } from '../../../../shared/execution-host'
 import type { GrazrStatusReport } from '../../../../shared/grazr-status-report'
 
-export type GrazrSwitchTarget = { name: string; isNext: boolean }
+export type GrazrSwitchAccount = { name: string; isNext: boolean }
 
 // Why: a host with no POSIX shell has no engine to rotate, so its menu is hidden rather than offering dead items.
 export function grazrMenuHostFor(
@@ -32,7 +32,7 @@ export function grazrMenuHostFor(
 // Why: an active, blocked or disabled account cannot be switched to, and an unenrolled name has nothing to switch to.
 const NOT_SWITCHABLE: readonly GrazrRowStatus[] = ['active', 'blocked', 'not-enrolled']
 
-export function grazrSwitchTargets(report: GrazrStatusReport, now: Date): GrazrSwitchTarget[] {
+export function grazrSwitchAccounts(report: GrazrStatusReport, now: Date): GrazrSwitchAccount[] {
   return buildGrazrRotationView(report, 'session', now)
     .rows.filter((row) => !NOT_SWITCHABLE.includes(row.status) && !row.disabled)
     .map((row) => ({ name: row.name, isNext: row.isNext }))

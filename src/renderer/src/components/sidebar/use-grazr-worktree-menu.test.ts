@@ -8,7 +8,7 @@ import {
   grazrConnectionAction,
   grazrHostLabel,
   grazrMenuHostFor,
-  grazrSwitchTargets,
+  grazrSwitchAccounts,
   type GrazrLabelState
 } from './use-grazr-worktree-menu'
 
@@ -129,9 +129,9 @@ describe('grazrConnectionAction', () => {
   })
 })
 
-describe('grazrSwitchTargets', () => {
+describe('grazrSwitchAccounts', () => {
   it('lists parked, non-blocked accounts and leaves out the active and blocked ones', () => {
-    expect(grazrSwitchTargets(fixture(), NOW)).toEqual([
+    expect(grazrSwitchAccounts(fixture(), NOW)).toEqual([
       { name: 'b', isNext: true },
       { name: 'd', isNext: false }
     ])

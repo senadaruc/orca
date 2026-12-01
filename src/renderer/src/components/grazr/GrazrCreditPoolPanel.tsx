@@ -1,13 +1,8 @@
-import { ChevronDown, Copy } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { translate } from '@/i18n/i18n'
+import { HostCombobox } from '../host-picker/HostCombobox'
 import type { GrazrHostRef } from '../../../../shared/grazr-host'
 import {
   isGrazrPoolHost,
@@ -188,23 +183,26 @@ function CliInstallControl({
     )
   }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" disabled={busy}>
-          {translate('grazr.dialog.credits.installCli', 'Install the grazr command')}
-          <ChevronDown aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {hosts.map((host) => (
-          <DropdownMenuItem key={host.hostKey} onSelect={() => onInstall(host.host)}>
-            {translate('grazr.dialog.credits.installCliHost', 'On {{host}}', {
-              host: host.hostLabel
-            })}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <HostCombobox
+      value=""
+      onChange={(hostKey) => {
+        const picked = hosts.find((host) => host.hostKey === hostKey)
+        if (picked) {
+          onInstall(picked.host)
+        }
+      }}
+      options={hosts.map((host) => ({
+        id: host.hostKey,
+        label: host.hostLabel,
+        content: translate('grazr.dialog.credits.installCliHost', 'On {{host}}', {
+          host: host.hostLabel
+        })
+      }))}
+      placeholder={translate('grazr.dialog.credits.installCli', 'Install the grazr command')}
+      size="sm"
+      className="w-auto"
+      disabled={busy}
+    />
   )
 }
 

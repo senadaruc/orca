@@ -11,9 +11,9 @@ import type { GrazrHostOutcome } from '../../../../shared/grazr-api-types'
 import {
   grazrActiveEmail,
   grazrConnectionAction,
-  grazrSwitchTargets,
+  grazrSwitchAccounts,
   useGrazrWorktreeMenu,
-  type GrazrSwitchTarget
+  type GrazrSwitchAccount
 } from './use-grazr-worktree-menu'
 
 export function GrazrWorktreeMenuItems(props: { worktreeId: string; disabled: boolean }) {
@@ -26,7 +26,7 @@ export function GrazrWorktreeMenuItems(props: { worktreeId: string; disabled: bo
   const connection = ok ? grazrConnectionAction(ok.report.installed) : null
   // Why: the rows are read as of the fetch, so a render never depends on the wall clock.
   const activeEmail = ok ? grazrActiveEmail(ok.report, new Date(ok.fetchedAt)) : null
-  const targets = ok ? grazrSwitchTargets(ok.report, new Date(ok.fetchedAt)) : []
+  const accounts = ok ? grazrSwitchAccounts(ok.report, new Date(ok.fetchedAt)) : []
 
   return (
     <>
@@ -49,9 +49,9 @@ export function GrazrWorktreeMenuItems(props: { worktreeId: string; disabled: bo
               {translate('grazr.menu.switchShared', 'Switch Shared Account')}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-56">
-              {renderTargets({
+              {renderSwitchAccounts({
                 outcomeKind: outcome?.kind ?? null,
-                targets,
+                accounts,
                 disabled: props.disabled,
                 onSwapTo: menu.actions.swapTo
               })}
@@ -85,13 +85,13 @@ export function GrazrWorktreeMenuItems(props: { worktreeId: string; disabled: bo
   )
 }
 
-function renderTargets(args: {
+function renderSwitchAccounts(args: {
   outcomeKind: GrazrHostOutcome['kind'] | null
-  targets: GrazrSwitchTarget[]
+  accounts: GrazrSwitchAccount[]
   disabled: boolean
   onSwapTo: (name: string) => void
 }) {
-  const { outcomeKind, targets, disabled, onSwapTo } = args
+  const { outcomeKind, accounts, disabled, onSwapTo } = args
   if (outcomeKind === null) {
     return (
       <DropdownMenuItem disabled>{translate('grazr.menu.loading', 'Loading…')}</DropdownMenuItem>
@@ -104,18 +104,22 @@ function renderTargets(args: {
       </DropdownMenuItem>
     )
   }
-  if (targets.length === 0) {
+  if (accounts.length === 0) {
     return (
       <DropdownMenuItem disabled>
         {translate('grazr.menu.noOtherAccounts', 'No other accounts')}
       </DropdownMenuItem>
     )
   }
-  return targets.map((target) => (
-    <DropdownMenuItem key={target.name} onSelect={() => onSwapTo(target.name)} disabled={disabled}>
-      {target.isNext
-        ? translate('grazr.menu.nextAccount', '{{name}} · NEXT ▸', { name: target.name })
-        : target.name}
+  return accounts.map((account) => (
+    <DropdownMenuItem
+      key={account.name}
+      onSelect={() => onSwapTo(account.name)}
+      disabled={disabled}
+    >
+      {account.isNext
+        ? translate('grazr.menu.nextAccount', '{{name}} · NEXT ▸', { name: account.name })
+        : account.name}
     </DropdownMenuItem>
   ))
 }

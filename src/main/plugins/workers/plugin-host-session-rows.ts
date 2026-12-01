@@ -1,7 +1,11 @@
 import { z } from 'zod'
 import { PLUGIN_SESSION_LIST_LIMIT } from '../../../shared/plugins/workers/plugin-host-api-session-methods'
 import { getRepoIdFromWorktreeId, worktreeIdentityKey } from '../../../shared/worktree/id'
-import { LOCAL_EXECUTION_HOST_ID, toRuntimeExecutionHostId } from '../../../shared/execution-host'
+import {
+  getRepoExecutionHostId,
+  LOCAL_EXECUTION_HOST_ID,
+  toRuntimeExecutionHostId
+} from '../../../shared/execution-host'
 import { pluginGitRemoteUrl } from './plugin-git-remote-url'
 import type { PluginHostServices } from './plugin-host-method-bindings'
 import type { PluginRuntimeRpc } from './plugin-host-workspace-method-bindings'
@@ -90,10 +94,9 @@ export async function workspaceFacts(call: PluginRuntimeRpc): Promise<{
   )
   const remotes = new Map<string, string>()
   for (const repo of repoRows) {
-    const host = repo.executionHostId ?? (repo.connectionId ? `ssh:${repo.connectionId}` : null)
     const remote = repo.gitRemoteIdentity && pluginGitRemoteUrl(repo.gitRemoteIdentity.remoteUrl)
     if (remote) {
-      remotes.set(`${hostOf(host)}\0${repo.id}`, remote)
+      remotes.set(`${getRepoExecutionHostId(repo)}\0${repo.id}`, remote)
     }
   }
   return {
